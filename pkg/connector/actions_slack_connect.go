@@ -65,7 +65,7 @@ var inviteExternalUserToChannelSchema = &v2.BatonActionSchema{
 			Name:        emailKey,
 			DisplayName: "Email",
 			Description: "Email address of the person to invite. Slack sends the invitation to this address. " +
-				"Set either Email or Slack User ID, not both. Leave the other one unset: an empty value counts as set.",
+				"Set exactly one of Email or Slack User ID. A blank value is treated as not set.",
 			Placeholder: "person@example.com",
 			Field:       &config_sdk.Field_StringField{StringField: &config_sdk.StringField{}},
 		},
@@ -73,7 +73,7 @@ var inviteExternalUserToChannelSchema = &v2.BatonActionSchema{
 			Name:        userIDKey,
 			DisplayName: "Slack User ID",
 			Description: "Slack user ID of the person to invite, if you know it, for example U0123456789. " +
-				"Set either Email or Slack User ID, not both. Leave the other one unset: an empty value counts as set.",
+				"Set exactly one of Email or Slack User ID. A blank value is treated as not set.",
 			Placeholder: "U0123456789",
 			Field:       &config_sdk.Field_StringField{StringField: &config_sdk.StringField{}},
 		},
@@ -85,13 +85,14 @@ var inviteExternalUserToChannelSchema = &v2.BatonActionSchema{
 			Field: &config_sdk.Field_BoolField{BoolField: &config_sdk.BoolField{DefaultValue: true}},
 		},
 	},
+	// "Not both email and user_id" is enforced in parseInviteRequest, not
+	// declared here as MUTUALLY_EXCLUSIVE. The SDK's constraint check counts an
+	// empty string as present, and a C1 automation sends "" for a mapped field
+	// that resolves blank, so the declared rule would reject an automation that
+	// offers both fields and fills only one.
 	Constraints: []*config_sdk.Constraint{
 		{
 			Kind:       config_sdk.ConstraintKind_CONSTRAINT_KIND_AT_LEAST_ONE,
-			FieldNames: []string{emailKey, userIDKey},
-		},
-		{
-			Kind:       config_sdk.ConstraintKind_CONSTRAINT_KIND_MUTUALLY_EXCLUSIVE,
 			FieldNames: []string{emailKey, userIDKey},
 		},
 	},
@@ -152,8 +153,9 @@ type inviteRequest struct {
 }
 
 // parseInviteRequest validates the arguments. C1 does not enforce required
-// arguments, and the SDK's constraint check counts an empty string as set, so
-// everything is checked here before any call to Slack.
+// arguments, and the schema declares only "at least one of email or user_id",
+// which the SDK satisfies with an empty string. So everything is checked here,
+// with blank treated as not set, before any call to Slack.
 func parseInviteRequest(args *structpb.Struct) (*inviteRequest, error) {
 	channelID := trimmedStringArg(args, channelIDKey)
 	if channelID == "" {
