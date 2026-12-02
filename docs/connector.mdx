@@ -71,7 +71,7 @@ Before you use it:
 
 How it behaves:
 
-- Each call invites one person. Set either `email` or `user_id`, not both. Leave the other argument unset: an empty value counts as set and the action is rejected.
+- Each call invites one person. Provide exactly one of `email` or `user_id`. A blank value is treated as not set, so an automation can map both arguments and fill only one.
 - `external_limited` defaults to `true`: the person can post in the channel but cannot invite others to it.
 - The invited person must still accept the invitation in Slack. The action returns as soon as Slack sends the invitation and does not wait for it to be accepted.
 - If the person is already a member of the channel, the action succeeds with an empty `invite_id`.

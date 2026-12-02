@@ -9,7 +9,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	config_sdk "github.com/conductorone/baton-sdk/pb/c1/config/v1"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/actions"
 	"github.com/slack-go/slack"
@@ -484,8 +486,17 @@ func TestWorkspaceResourceActions_RegistersInvite(t *testing.T) {
 	if len(gotTypes) != 1 || gotTypes[0] != v2.ActionType_ACTION_TYPE_DYNAMIC {
 		t.Errorf("action types = %v, want [ACTION_TYPE_DYNAMIC]", gotTypes)
 	}
-	if len(schema.GetConstraints()) != 2 {
-		t.Errorf("constraints = %d, want 2", len(schema.GetConstraints()))
+	// Only AT_LEAST_ONE is declared. "Not both" lives in the handler, because
+	// the SDK counts "" as present and C1 sends "" for a blank mapped field.
+	constraints := schema.GetConstraints()
+	if len(constraints) != 1 {
+		t.Fatalf("constraints = %v, want one AT_LEAST_ONE over email and user_id", constraints)
+	}
+	if constraints[0].GetKind() != config_sdk.ConstraintKind_CONSTRAINT_KIND_AT_LEAST_ONE {
+		t.Errorf("constraint kind = %v, want CONSTRAINT_KIND_AT_LEAST_ONE", constraints[0].GetKind())
+	}
+	if got := constraints[0].GetFieldNames(); len(got) != 2 || got[0] != emailKey || got[1] != userIDKey {
+		t.Errorf("constraint fields = %v, want [%s %s]", got, emailKey, userIDKey)
 	}
 }
 
@@ -512,4 +523,129 @@ func TestWorkspaceResourceActions_NilClientWithSDKRegistry(t *testing.T) {
 	if got := schemas[0].GetResourceTypeId(); got != resourceTypeWorkspace.Id {
 		t.Errorf("schema resource type = %q, want %q", got, resourceTypeWorkspace.Id)
 	}
+}
+
+// invokeThroughSDK registers the workspace actions with the SDK's real action
+// manager and invokes the invite through it, so the SDK's schema constraint
+// check runs before the handler, as it does when C1 runs the action. A handler
+// error comes back as status FAILED with the error text in the result's
+// "error" field; a constraint failure comes back as the returned error.
+func invokeThroughSDK(t *testing.T, ws *workspaceResourceType, args *structpb.Struct) (v2.BatonActionStatus, *structpb.Struct, error) {
+	t.Helper()
+	ctx := context.Background()
+	manager := actions.NewActionManager(ctx)
+	registry, err := manager.GetTypeRegistry(ctx, resourceTypeWorkspace.Id)
+	if err != nil {
+		t.Fatalf("GetTypeRegistry: %v", err)
+	}
+	if err := ws.ResourceActions(ctx, registry); err != nil {
+		t.Fatalf("ResourceActions: %v", err)
+	}
+	_, st, rv, _, err := manager.InvokeActionWithWait(ctx, ActionInviteExternalUserToChannel, resourceTypeWorkspace.Id, args, 10*time.Second)
+	return st, rv, err
+}
+
+// An automation that maps both email and user_id sends "" for the one that
+// resolves blank. The SDK must let that through and the handler must use the
+// other one.
+func TestInviteExternalUser_SDKPath_BlankOtherArgumentSucceeds(t *testing.T) {
+	tests := []struct {
+		name      string
+		args      map[string]any
+		wantKey   string
+		wantValue string
+		absentKey string
+	}{
+		{
+			name:      "email set, user_id blank",
+			args:      map[string]any{channelIDKey: "C0123", emailKey: "person@example.com", userIDKey: ""},
+			wantKey:   "emails",
+			wantValue: "person@example.com",
+			absentKey: "user_ids",
+		},
+		{
+			name:      "user_id set, email blank",
+			args:      map[string]any{channelIDKey: "C0123", emailKey: "", userIDKey: "U0456"},
+			wantKey:   "user_ids",
+			wantValue: "U0456",
+			absentKey: "emails",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ws, fake := newFakeSlackWorkspace(t, map[string][]string{
+				methodInviteShared: {okInviteResponse},
+			})
+
+			st, rv, err := invokeThroughSDK(t, ws, inviteArgs(t, tc.args))
+			if err != nil {
+				t.Fatalf("invoke: %v", err)
+			}
+			if st != v2.BatonActionStatus_BATON_ACTION_STATUS_COMPLETE {
+				t.Fatalf("status = %v, want COMPLETE (result %v)", st, rv)
+			}
+
+			assertMethods(t, fake, methodInviteShared)
+			form := fake.call(0).form
+			assertFormValue(t, form, "channel", "C0123")
+			assertFormValue(t, form, tc.wantKey, tc.wantValue)
+			assertNoFormValue(t, form, tc.absentKey)
+			assertResult(t, rv, "I0123", "C0123", false)
+		})
+	}
+}
+
+// With the exclusive rule left out of the schema, the SDK passes these through
+// and the handler rejects them before any call to Slack.
+func TestInviteExternalUser_SDKPath_HandlerRejects(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    map[string]any
+		wantMsg string
+	}{
+		{
+			name:    "both email and user_id set",
+			args:    map[string]any{channelIDKey: "C0123", emailKey: "person@example.com", userIDKey: "U0456"},
+			wantMsg: "set exactly one of email or user_id, not both",
+		},
+		{
+			name:    "both email and user_id blank",
+			args:    map[string]any{channelIDKey: "C0123", emailKey: "", userIDKey: ""},
+			wantMsg: "one of email or user_id is required",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ws, fake := newFakeSlackWorkspace(t, map[string][]string{})
+
+			st, rv, err := invokeThroughSDK(t, ws, inviteArgs(t, tc.args))
+			if err != nil {
+				t.Fatalf("invoke returned %v; want the SDK to pass the arguments to the handler", err)
+			}
+			if st != v2.BatonActionStatus_BATON_ACTION_STATUS_FAILED {
+				t.Fatalf("status = %v, want FAILED (result %v)", st, rv)
+			}
+			got, _ := actions.GetStringArg(rv, "error")
+			if !strings.Contains(got, "code = InvalidArgument") || !strings.Contains(got, tc.wantMsg) {
+				t.Errorf("error = %q, want an InvalidArgument error containing %q", got, tc.wantMsg)
+			}
+			assertMethods(t, fake)
+		})
+	}
+}
+
+// With neither argument present, the SDK's AT_LEAST_ONE check rejects the
+// request before the handler runs.
+func TestInviteExternalUser_SDKPath_NeitherArgumentPresent(t *testing.T) {
+	ws, fake := newFakeSlackWorkspace(t, map[string][]string{})
+
+	st, _, err := invokeThroughSDK(t, ws, inviteArgs(t, map[string]any{channelIDKey: "C0123"}))
+	assertCode(t, err, codes.InvalidArgument)
+	if !strings.Contains(err.Error(), "at least one required") {
+		t.Errorf("error = %v, want the SDK's at-least-one constraint error", err)
+	}
+	if st != v2.BatonActionStatus_BATON_ACTION_STATUS_FAILED {
+		t.Errorf("status = %v, want FAILED", st)
+	}
+	assertMethods(t, fake)
 }
