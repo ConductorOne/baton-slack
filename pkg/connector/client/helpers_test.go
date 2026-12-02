@@ -1,12 +1,14 @@
 package client
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
 	"github.com/slack-go/slack"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
@@ -130,5 +132,97 @@ func TestRateLimitOverrideReplacesExisting(t *testing.T) {
 	resetIn := time.Until(rl.ResetAt.AsTime())
 	if resetIn < 55*time.Second {
 		t.Errorf("expected override to set ResetAt ~60s from now, got %v", resetIn)
+	}
+}
+
+func TestMapSlackErrorToGRPCCode(t *testing.T) {
+	tests := []struct {
+		slackError string
+		want       codes.Code
+	}{
+		// Mappings that existed before the Slack Connect codes were added.
+		{"invalid_auth", codes.Unauthenticated},
+		{"token_revoked", codes.Unauthenticated},
+		{"missing_scope", codes.PermissionDenied},
+		{"no_permission", codes.PermissionDenied},
+		{"not_allowed_token_type", codes.PermissionDenied},
+		{"ratelimited", codes.Unavailable},
+		{"user_not_found", codes.NotFound},
+		{"no_such_subteam", codes.NotFound},
+		{"user_already_team_member", codes.AlreadyExists},
+		{"invalid_arguments", codes.InvalidArgument},
+		{"two_factor_setup_required", codes.FailedPrecondition},
+		{"internal_error", codes.Unavailable},
+		{"fatal_error", codes.Internal},
+		{"method_deprecated", codes.Unimplemented},
+		{"something_new", codes.Unknown},
+
+		// Slack Connect codes from conversations.inviteShared and conversations.join.
+		{"channel_not_found", codes.NotFound},
+		{"invalid_email", codes.InvalidArgument},
+		{"recipients_not_specified", codes.InvalidArgument},
+		{"invalid_channel_type", codes.InvalidArgument},
+		{"already_in_channel", codes.AlreadyExists},
+		{"restricted_action", codes.PermissionDenied},
+		{"no_external_invite_permission", codes.PermissionDenied},
+		{"not_owner", codes.PermissionDenied},
+		{"not_in_channel", codes.FailedPrecondition},
+		{"not_paid", codes.FailedPrecondition},
+		{"not_allowed_for_grid_workspace", codes.FailedPrecondition},
+		{"enterprise_is_restricted", codes.FailedPrecondition},
+		{"cannot_share_mandatory_channel", codes.FailedPrecondition},
+		{"connection_limit_exceeded", codes.FailedPrecondition},
+		{"connection_limit_exceeded_pending", codes.FailedPrecondition},
+		{"legacy_connection_limit_exceeded", codes.FailedPrecondition},
+		{"member_limit_exceeded", codes.FailedPrecondition},
+		{"inviter_email_not_verified", codes.FailedPrecondition},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.slackError, func(t *testing.T) {
+			if got := MapSlackErrorToGRPCCode(tc.slackError); got != tc.want {
+				t.Errorf("MapSlackErrorToGRPCCode(%q) = %v, want %v", tc.slackError, got, tc.want)
+			}
+		})
+	}
+}
+
+// MapSlackErrorToGRPCCode matches by substring and returns on the first branch
+// that matches. A Slack Connect code that contained one of the strings matched
+// before the Slack Connect branches would be mapped by that earlier branch, and
+// its own mapping would never be reached. A same-code collision (for example
+// no_external_invite_permission against no_permission) would not show up in the
+// table test above, so check the strings directly.
+func TestSlackConnectCodesDoNotHitEarlierBranches(t *testing.T) {
+	earlierPatterns := []string{
+		"invalid_auth", "token_revoked", "token_expired", "not_authed", "account_inactive",
+		"missing_scope", "access_denied", "not_allowed_token_type", "team_access_not_granted",
+		"no_permission", "ekm_access_denied",
+		"ratelimited",
+		"user_not_found", "user_already_deleted",
+		SlackErrNoSuchSubteam,
+		"user_already_team_member",
+		"invalid_arguments", "missing_argument", "invalid_arg_name", "invalid_array_arg",
+		"invalid_charset", "invalid_form_data", "invalid_post_type", "missing_post_type", "limit_required",
+		"two_factor_setup_required",
+		"internal_error", "service_unavailable", "request_timeout",
+		"fatal_error",
+		"method_deprecated", "deprecated_endpoint",
+	}
+	slackConnectCodes := []string{
+		"channel_not_found",
+		"invalid_email", "recipients_not_specified", "invalid_channel_type",
+		"already_in_channel",
+		"restricted_action", "no_external_invite_permission", "not_owner",
+		"not_in_channel", "not_paid", "not_allowed_for_grid_workspace", "enterprise_is_restricted",
+		"cannot_share_mandatory_channel", "connection_limit_exceeded", "connection_limit_exceeded_pending",
+		"legacy_connection_limit_exceeded", "member_limit_exceeded", "inviter_email_not_verified",
+	}
+	for _, code := range slackConnectCodes {
+		for _, pattern := range earlierPatterns {
+			if strings.Contains(code, pattern) {
+				t.Errorf("Slack Connect code %q contains earlier pattern %q", code, pattern)
+			}
+		}
 	}
 }

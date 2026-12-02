@@ -18,6 +18,7 @@ Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more the p
   - users.profile:read
   - users:read
   - users:read.email
+  - conversations.connect:write (optional: only for the `invite_external_user_to_channel` action, which sends Slack Connect invitations; needs a paid Slack plan)
 3. Install the app to your workspace.
 4. Use Bot User OAuth Token as token in `baton-slack`.
 
@@ -38,6 +39,12 @@ For provisioning you will need this scope.
 5. **Permissions for User Activation/Deactivation Actions**: To use the enable_user and disable_user actions, you need:
   - A Business+ token with admin permissions in order to access the SCIM API
   - See [Slack SCIM API Permissions](https://docs.slack.dev/admins/scim-api/#permissions) for more details 
+
+6. **Permissions for the Slack Connect invite action**: `invite_external_user_to_channel` is registered on the `workspace` resource type and calls [`conversations.inviteShared`](https://docs.slack.dev/reference/methods/conversations.inviteShared) with the bot token. You need:
+  - The optional `conversations.connect:write` bot token scope, and a paid Slack plan
+  - A workspace setting that allows apps to send Slack Connect invitations
+  - The app to be a member of the channel. The action joins a public channel by itself; a channel member must add the app to a private channel
+  - Arguments: `channel_id`, exactly one of `email` or `user_id`, and optionally `external_limited` (default `true`). One person per call; the person must still accept the invitation
 
 To work with Business+ APIs use User OAuth Token passed as
 `--business-plus-token` along with the Bot User OAuth Token passed via `--token` flag.
