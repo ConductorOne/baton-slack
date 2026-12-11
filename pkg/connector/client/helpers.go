@@ -186,6 +186,33 @@ func MapSlackErrorToGRPCCode(slackError string) codes.Code {
 		return codes.Unimplemented
 	}
 
+	// Slack Connect codes, from conversations.inviteShared and conversations.join.
+	// These come after the branches above, and none of them contains a string
+	// matched above, so they do not change any existing mapping.
+	if containsAny(err, "channel_not_found") {
+		return codes.NotFound
+	}
+
+	if containsAny(err, "invalid_email", "recipients_not_specified", "invalid_channel_type") {
+		return codes.InvalidArgument
+	}
+
+	if containsAny(err, "already_in_channel") {
+		return codes.AlreadyExists
+	}
+
+	if containsAny(err, "restricted_action", "no_external_invite_permission", "not_owner") {
+		return codes.PermissionDenied
+	}
+
+	// connection_limit_exceeded also matches the legacy_ prefixed and _pending
+	// suffixed variants.
+	if containsAny(err, "not_in_channel", "not_paid", "not_allowed_for_grid_workspace",
+		"enterprise_is_restricted", "cannot_share_mandatory_channel", "connection_limit_exceeded",
+		"member_limit_exceeded", "inviter_email_not_verified") {
+		return codes.FailedPrecondition
+	}
+
 	return codes.Unknown
 }
 
