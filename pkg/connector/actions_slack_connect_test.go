@@ -491,6 +491,27 @@ func TestInviteExternalUser_SlackErrors(t *testing.T) {
 	}
 }
 
+// Slack's response_metadata messages can quote the request, so they must not
+// carry the invitee's email address into the returned error.
+func TestInviteExternalUser_ErrorDropsResponseMessages(t *testing.T) {
+	ws, _ := newFakeSlackWorkspace(t, map[string][]string{
+		methodInviteShared: {`{"ok": false, "error": "invalid_email", ` +
+			`"response_metadata": {"messages": ["[ERROR] invalid email: person@example.com"]}}`},
+	})
+
+	_, _, err := ws.inviteExternalUserToChannel(context.Background(), inviteArgs(t, map[string]any{
+		channelIDKey: "C0123",
+		emailKey:     "person@example.com",
+	}))
+	assertCode(t, err, codes.InvalidArgument)
+	if strings.Contains(err.Error(), "person@example.com") {
+		t.Errorf("error %q contains the email address", err)
+	}
+	if !strings.Contains(err.Error(), "invalid_email") {
+		t.Errorf("error %q does not carry the Slack code", err)
+	}
+}
+
 func TestInviteExternalUser_NilClient(t *testing.T) {
 	ws := workspaceBuilder(nil, nil, false)
 	_, _, err := ws.inviteExternalUserToChannel(context.Background(), inviteArgs(t, map[string]any{

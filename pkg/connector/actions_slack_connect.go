@@ -313,7 +313,7 @@ func (o *workspaceResourceType) inviteExternalUserToChannel(
 		// WrapError adds rate-limit annotations to annos, so call it before
 		// annos is read for the return.
 		var annos annotations.Annotations
-		wrapped := client.WrapError(err, inviteFailureMessage(slackErrorCode(err), req.channelID), &annos)
+		wrapped := client.WrapError(withoutResponseMessages(err), inviteFailureMessage(slackErrorCode(err), req.channelID), &annos)
 		return nil, annos, wrapped
 	}
 
@@ -332,6 +332,17 @@ func (o *workspaceResourceType) inviteExternalUserToChannel(
 		actions.NewStringReturnField(channelIDKey, req.channelID),
 		actions.NewBoolReturnField(isLegacySharedChannelKey, isLegacySharedChannel),
 	), nil, nil
+}
+
+// withoutResponseMessages drops the response_metadata of a Slack ok:false
+// error, which WrapError would add to the message. Slack's messages can quote
+// request values, and the invite request carries the invitee's email address.
+func withoutResponseMessages(err error) error {
+	var se slack.SlackErrorResponse
+	if errors.As(err, &se) {
+		return slack.SlackErrorResponse{Err: se.Err}
+	}
+	return err
 }
 
 // joinFailureError reports a failed conversations.join. Only the codes that
