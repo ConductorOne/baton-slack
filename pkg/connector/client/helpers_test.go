@@ -186,6 +186,7 @@ func TestMapSlackErrorToGRPCCode(t *testing.T) {
 		{"app_cannot_join_channel", codes.FailedPrecondition},
 		{"too_many_members", codes.FailedPrecondition},
 		{"not_workspace_member", codes.FailedPrecondition},
+		{"not_supported", codes.FailedPrecondition},
 	}
 
 	for _, tc := range tests {
@@ -197,12 +198,8 @@ func TestMapSlackErrorToGRPCCode(t *testing.T) {
 	}
 }
 
-// MapSlackErrorToGRPCCode matches by substring and returns on the first branch
-// that matches. A Slack Connect code that contained one of the strings matched
-// before the Slack Connect branches would be mapped by that earlier branch, and
-// its own mapping would never be reached. A same-code collision (for example
-// no_external_invite_permission against no_permission) would not show up in the
-// table test above, so check the strings directly.
+// MapSlackErrorToGRPCCode matches by substring and the first branch wins. A
+// collision that maps to the same code passes the table test, so check the strings directly.
 func TestSlackConnectCodesDoNotHitEarlierBranches(t *testing.T) {
 	earlierPatterns := []string{
 		"invalid_auth", "token_revoked", "token_expired", "not_authed", "account_inactive",
@@ -229,7 +226,7 @@ func TestSlackConnectCodesDoNotHitEarlierBranches(t *testing.T) {
 		"legacy_connection_limit_exceeded", "member_limit_exceeded", "inviter_email_not_verified",
 		"too_many_emails", "channel_is_limited_access", "channel_archived", "is_archived",
 		"cannot_share_cross_workspace_channel", "method_not_supported_for_channel_type",
-		"app_cannot_join_channel", "too_many_members", "not_workspace_member",
+		"app_cannot_join_channel", "too_many_members", "not_workspace_member", "not_supported",
 	}
 	for _, code := range slackConnectCodes {
 		for _, pattern := range earlierPatterns {

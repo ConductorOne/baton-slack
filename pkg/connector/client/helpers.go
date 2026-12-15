@@ -189,8 +189,7 @@ func MapSlackErrorToGRPCCode(slackError string) codes.Code {
 	}
 
 	// Slack Connect codes, from conversations.inviteShared and conversations.join.
-	// These come after the branches above, and none of them contains a string
-	// matched above, so they do not change any existing mapping.
+	// TestSlackConnectCodesDoNotHitEarlierBranches keeps them clear of the branches above.
 	if containsAny(err, "channel_not_found") {
 		return codes.NotFound
 	}
@@ -214,7 +213,7 @@ func MapSlackErrorToGRPCCode(slackError string) codes.Code {
 		"enterprise_is_restricted", "cannot_share_mandatory_channel", "connection_limit_exceeded",
 		"member_limit_exceeded", "inviter_email_not_verified", "channel_archived", "is_archived",
 		"cannot_share_cross_workspace_channel", "method_not_supported_for_channel_type",
-		"app_cannot_join_channel", "too_many_members", "not_workspace_member") {
+		"app_cannot_join_channel", "too_many_members", "not_workspace_member", "not_supported") {
 		return codes.FailedPrecondition
 	}
 

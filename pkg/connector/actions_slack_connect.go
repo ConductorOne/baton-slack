@@ -206,8 +206,7 @@ func trimmedStringArg(args *structpb.Struct, key string) string {
 	return strings.TrimSpace(value)
 }
 
-// externalLimitedArg reads external_limited. It defaults to true when the
-// argument is absent or null, and accepts "true" or "false" as a string in
+// externalLimitedArg defaults to true when the argument is absent or null, and accepts "true" or "false" as a string in
 // case an automation maps it from a text value. Any other value is rejected
 // rather than silently replaced by the default.
 func externalLimitedArg(args *structpb.Struct) (bool, error) {
@@ -239,8 +238,6 @@ func invalidArgument(msg string) error {
 	return status.Error(codes.InvalidArgument, "baton-slack: "+msg)
 }
 
-// slackErrorCode returns the Slack error code of an ok:false response, or ""
-// for nil and for errors that are not Slack API errors.
 func slackErrorCode(err error) string {
 	var se slack.SlackErrorResponse
 	if errors.As(err, &se) {
@@ -379,7 +376,7 @@ func inviteFailureMessage(slackCode string, channelID string) string {
 		fix = "Slack Connect needs a paid Slack plan"
 	case "channel_not_found":
 		fix = "Slack could not find the channel. Check the channel ID, and that the Slack app can see the channel"
-	case "invalid_channel_type", "cannot_share_mandatory_channel", "cannot_share_cross_workspace_channel":
+	case "invalid_channel_type", "cannot_share_mandatory_channel", "cannot_share_cross_workspace_channel", "not_supported":
 		fix = "this channel cannot be shared through Slack Connect. Use a regular public or private channel"
 	case "connection_limit_exceeded_pending":
 		fix = "the channel already has a pending Slack Connect invitation, and Slack allows one at a time. " +
