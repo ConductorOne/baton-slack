@@ -67,11 +67,13 @@ Before you use it:
 - Add the optional `conversations.connect:write` bot token scope to the Slack app (see **Step 1** under **Gather Slack credentials**), then reinstall the app.
 - The connector must use the app's bot token.
 - The workspace must allow apps to send Slack Connect invitations. If it does not, the action fails with a permission error.
-- The Slack app must be a member of the channel. If it is not, the action tries to join the channel once. That works for a public channel. For a private channel, a channel member must add the app to the channel first.
+- The Slack app must be a member of the channel. If it is not, the action tries to join the channel once, which needs the `channels:join` scope. That works for a public channel. For a private channel, a channel member must add the app to the channel first.
 
 How it behaves:
 
 - Each call invites one person. Provide exactly one of `email` or `user_id`. A blank value is treated as not set, so an automation can map both arguments and fill only one.
+- Use `email` in most cases. Slack accepts `user_id` only for a person your app already knows, meaning a channel is already shared between your organization and theirs.
+- A channel can have only one pending Slack Connect invitation at a time. A second invitation to the same channel fails until the first is accepted or expires.
 - `external_limited` defaults to `true`: the person can post in the channel but cannot invite others to it.
 - The invited person must still accept the invitation in Slack. The action returns as soon as Slack sends the invitation and does not wait for it to be accepted.
 - If the person is already a member of the channel, the action succeeds with an empty `invite_id`.

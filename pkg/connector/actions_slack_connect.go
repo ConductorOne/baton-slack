@@ -72,7 +72,8 @@ var inviteExternalUserToChannelSchema = &v2.BatonActionSchema{
 		{
 			Name:        userIDKey,
 			DisplayName: "Slack User ID",
-			Description: "Slack user ID of the person to invite, if you know it, for example U0123456789. " +
+			Description: "Slack user ID of the person to invite, for example U0123456789. " +
+				"Slack accepts it only for someone your app already knows through a channel shared with their organization; use Email otherwise. " +
 				"Set exactly one of Email or Slack User ID. A blank value is treated as not set.",
 			Placeholder: "U0123456789",
 			Field:       &config_sdk.Field_StringField{StringField: &config_sdk.StringField{}},
@@ -369,6 +370,9 @@ func inviteFailureMessage(slackCode string, channelID string) string {
 		fix = "Slack could not find the channel. Check the channel ID, and that the Slack app can see the channel"
 	case "invalid_channel_type", "cannot_share_mandatory_channel", "cannot_share_cross_workspace_channel":
 		fix = "this channel cannot be shared through Slack Connect. Use a regular public or private channel"
+	case "connection_limit_exceeded_pending":
+		fix = "the channel already has a pending Slack Connect invitation, and Slack allows one at a time. " +
+			"If this request was retried, the first attempt may already have sent the invitation"
 	case "channel_archived":
 		fix = "the channel is archived. Unarchive it or pick another channel"
 	case "invalid_email":

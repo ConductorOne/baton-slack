@@ -44,7 +44,7 @@ For provisioning you will need this scope.
   - The optional `conversations.connect:write` bot token scope, and a paid Slack plan
   - A workspace setting that allows apps to send Slack Connect invitations
   - The app to be a member of the channel. The action joins a public channel by itself; a channel member must add the app to a private channel
-  - Arguments: `channel_id`, exactly one of `email` or `user_id`, and optionally `external_limited` (default `true`). One person per call; the person must still accept the invitation
+  - Arguments: `channel_id`, exactly one of `email` or `user_id`, and optionally `external_limited` (default `true`). One person per call; the person must still accept the invitation. Prefer `email`: Slack accepts `user_id` only for someone your app already shares a channel with
 
 To work with Business+ APIs use User OAuth Token passed as
 `--business-plus-token` along with the Bot User OAuth Token passed via `--token` flag.
