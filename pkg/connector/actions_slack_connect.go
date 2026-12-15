@@ -290,12 +290,9 @@ func (o *workspaceResourceType) inviteExternalUserToChannel(
 	if slackErrorCode(err) == slackErrNotInChannel {
 		l.Info("Slack app is not in the channel; joining it and retrying the Slack Connect invitation", logFields...)
 		if _, _, _, joinErr := o.client.JoinConversationContext(ctx, req.channelID); joinErr != nil {
-			msg := fmt.Sprintf(
-				"baton-slack: the Slack app is not a member of channel %s and could not join it. "+
-					"For a private channel, a channel member must add the app to the channel first",
-				req.channelID,
-			)
-			return nil, nil, uhttp.WrapErrors(codes.FailedPrecondition, msg, joinErr)
+			var annos annotations.Annotations
+			wrapped := joinFailureError(joinErr, req.channelID, &annos)
+			return nil, annos, wrapped
 		}
 		inviteID, isLegacySharedChannel, err = o.client.InviteSharedToConversationContext(ctx, params)
 	}
@@ -336,6 +333,23 @@ func (o *workspaceResourceType) inviteExternalUserToChannel(
 	), nil, nil
 }
 
+// joinFailureError reports a failed conversations.join. Only the codes that
+// mean the app cannot join this channel get the "add the app" advice; the rest
+// (rate limits, missing channels:join, archived channel) keep their own code.
+func joinFailureError(joinErr error, channelID string, annos *annotations.Annotations) error {
+	switch slackErrorCode(joinErr) {
+	case "method_not_supported_for_channel_type", "app_cannot_join_channel", "channel_is_limited_access", "channel_not_found":
+		msg := fmt.Sprintf(
+			"baton-slack: the Slack app is not a member of channel %s and could not join it. "+
+				"For a private channel, a channel member must add the app to the channel first",
+			channelID,
+		)
+		return uhttp.WrapErrors(codes.FailedPrecondition, msg, joinErr)
+	}
+	return client.WrapError(joinErr, fmt.Sprintf(
+		"baton-slack: the Slack app is not a member of channel %s and joining it failed", channelID), annos)
+}
+
 // inviteFailureMessage describes a failed conversations.inviteShared call and,
 // where there is one, the fix. The Slack error code itself stays in the
 // wrapped error.
@@ -353,8 +367,10 @@ func inviteFailureMessage(slackCode string, channelID string) string {
 		fix = "Slack Connect needs a paid Slack plan"
 	case "channel_not_found":
 		fix = "Slack could not find the channel. Check the channel ID, and that the Slack app can see the channel"
-	case "invalid_channel_type", "cannot_share_mandatory_channel":
+	case "invalid_channel_type", "cannot_share_mandatory_channel", "cannot_share_cross_workspace_channel":
 		fix = "this channel cannot be shared through Slack Connect. Use a regular public or private channel"
+	case "channel_archived":
+		fix = "the channel is archived. Unarchive it or pick another channel"
 	case "invalid_email":
 		fix = "Slack rejected the email address"
 	case slackErrNotInChannel:

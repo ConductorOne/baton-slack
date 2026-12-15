@@ -14,6 +14,7 @@ import (
 	config_sdk "github.com/conductorone/baton-sdk/pb/c1/config/v1"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/actions"
+	"github.com/conductorone/baton-slack/pkg/connector/client"
 	"github.com/slack-go/slack"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -26,6 +27,10 @@ const (
 
 	okInviteResponse = `{"ok": true, "invite_id": "I0123", "is_legacy_shared_channel": false}`
 	okJoinResponse   = `{"ok": true, "channel": {"id": "C0123"}}`
+
+	// rateLimitedResponse makes the fake server answer HTTP 429 with a
+	// Retry-After header, which slack-go returns as *slack.RateLimitedError.
+	rateLimitedResponse = "HTTP 429"
 )
 
 func slackError(code string) string {
@@ -65,6 +70,11 @@ func (f *fakeSlack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Unlock()
 
+	if body == rateLimitedResponse {
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = io.WriteString(w, body)
 }
@@ -383,6 +393,46 @@ func TestInviteExternalUser_NotInChannelJoinFails(t *testing.T) {
 	}
 	// The invite is not retried after a failed join.
 	assertMethods(t, fake, methodInviteShared, methodJoin)
+}
+
+// Join failures that do not mean "the app cannot join this channel" keep their
+// own code, so a rate limit stays retryable and a missing channels:join scope
+// is reported as a permission problem, not as a private channel.
+func TestInviteExternalUser_NotInChannelJoinFailsOtherReasons(t *testing.T) {
+	tests := []struct {
+		name          string
+		joinResponse  string
+		want          codes.Code
+		wantRateLimit bool
+	}{
+		{name: "rate limited", joinResponse: rateLimitedResponse, want: codes.Unavailable, wantRateLimit: true},
+		{name: "missing_scope", joinResponse: slackError("missing_scope"), want: codes.PermissionDenied},
+		{name: "is_archived", joinResponse: slackError("is_archived"), want: codes.FailedPrecondition},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ws, fake := newFakeSlackWorkspace(t, map[string][]string{
+				methodInviteShared: {slackError("not_in_channel")},
+				methodJoin:         {tc.joinResponse},
+			})
+
+			result, annos, err := ws.inviteExternalUserToChannel(context.Background(), inviteArgs(t, map[string]any{
+				channelIDKey: "C0123",
+				emailKey:     "person@example.com",
+			}))
+			assertCode(t, err, tc.want)
+			if result != nil {
+				t.Errorf("result = %v, want nil", result)
+			}
+			if strings.Contains(err.Error(), "private channel") {
+				t.Errorf("error %q gives the private-channel advice for a %s join failure", err, tc.name)
+			}
+			if got := client.IsRateLimited(&annos); got != tc.wantRateLimit {
+				t.Errorf("rate-limit annotation = %v, want %v", got, tc.wantRateLimit)
+			}
+			assertMethods(t, fake, methodInviteShared, methodJoin)
+		})
+	}
 }
 
 // A second not_in_channel after a successful join is an error, and the invite

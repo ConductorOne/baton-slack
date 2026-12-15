@@ -176,6 +176,16 @@ func TestMapSlackErrorToGRPCCode(t *testing.T) {
 		{"legacy_connection_limit_exceeded", codes.FailedPrecondition},
 		{"member_limit_exceeded", codes.FailedPrecondition},
 		{"inviter_email_not_verified", codes.FailedPrecondition},
+		{"ratelimit", codes.Unavailable},
+		{"too_many_emails", codes.InvalidArgument},
+		{"channel_is_limited_access", codes.PermissionDenied},
+		{"channel_archived", codes.FailedPrecondition},
+		{"is_archived", codes.FailedPrecondition},
+		{"cannot_share_cross_workspace_channel", codes.FailedPrecondition},
+		{"method_not_supported_for_channel_type", codes.FailedPrecondition},
+		{"app_cannot_join_channel", codes.FailedPrecondition},
+		{"too_many_members", codes.FailedPrecondition},
+		{"not_workspace_member", codes.FailedPrecondition},
 	}
 
 	for _, tc := range tests {
@@ -198,7 +208,7 @@ func TestSlackConnectCodesDoNotHitEarlierBranches(t *testing.T) {
 		"invalid_auth", "token_revoked", "token_expired", "not_authed", "account_inactive",
 		"missing_scope", "access_denied", "not_allowed_token_type", "team_access_not_granted",
 		"no_permission", "ekm_access_denied",
-		"ratelimited",
+		"ratelimit",
 		"user_not_found", "user_already_deleted",
 		SlackErrNoSuchSubteam,
 		"user_already_team_member",
@@ -217,6 +227,9 @@ func TestSlackConnectCodesDoNotHitEarlierBranches(t *testing.T) {
 		"not_in_channel", "not_paid", "not_allowed_for_grid_workspace", "enterprise_is_restricted",
 		"cannot_share_mandatory_channel", "connection_limit_exceeded", "connection_limit_exceeded_pending",
 		"legacy_connection_limit_exceeded", "member_limit_exceeded", "inviter_email_not_verified",
+		"too_many_emails", "channel_is_limited_access", "channel_archived", "is_archived",
+		"cannot_share_cross_workspace_channel", "method_not_supported_for_channel_type",
+		"app_cannot_join_channel", "too_many_members", "not_workspace_member",
 	}
 	for _, code := range slackConnectCodes {
 		for _, pattern := range earlierPatterns {
