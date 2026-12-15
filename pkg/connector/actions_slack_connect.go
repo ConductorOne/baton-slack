@@ -206,9 +206,10 @@ func trimmedStringArg(args *structpb.Struct, key string) string {
 	return strings.TrimSpace(value)
 }
 
-// externalLimitedArg defaults to true when the argument is absent or null, and accepts "true" or "false" as a string in
-// case an automation maps it from a text value. Any other value is rejected
-// rather than silently replaced by the default.
+// externalLimitedArg defaults to true when the argument is absent or null, and
+// accepts "true" or "false" as a string for callers outside C1 automations
+// (which send a bool). Any other value is rejected rather than silently
+// replaced by the default.
 func externalLimitedArg(args *structpb.Struct) (bool, error) {
 	value, ok := args.GetFields()[externalLimitedKey]
 	if !ok || value == nil {
@@ -248,8 +249,10 @@ func slackErrorCode(err error) string {
 
 // inviteExternalUserToChannel sends a Slack Connect invitation with
 // conversations.inviteShared. It returns an error for every failure, because
-// C1 does not treat success=false as a failed invocation. It is safe to run
-// twice: a repeat for someone already in the channel succeeds.
+// C1 does not treat success=false as a failed invocation. A repeat for someone
+// already in the channel succeeds, but a repeat while the first invitation is
+// still pending fails with connection_limit_exceeded_pending, which Slack
+// reports per channel, not per person.
 func (o *workspaceResourceType) inviteExternalUserToChannel(
 	ctx context.Context,
 	args *structpb.Struct,
@@ -371,7 +374,9 @@ func inviteFailureMessage(slackCode string, channelID string) string {
 	case "not_allowed_token_type":
 		fix = "conversations.inviteShared needs a bot token. Configure the connector with the Slack app's bot token"
 	case "restricted_action", "no_external_invite_permission":
-		fix = "the workspace does not allow this app to send Slack Connect invitations. A Slack admin must allow it in the workspace's Slack Connect settings"
+		fix = "the workspace does not allow this app to send this kind of Slack Connect invitation. " +
+			"A Slack admin controls it with the workspace setting Manage permissions for inviting people to channels; " +
+			"if only limited invitations are allowed, external_limited must stay true"
 	case "not_paid":
 		fix = "Slack Connect needs a paid Slack plan"
 	case "channel_not_found":

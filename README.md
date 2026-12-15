@@ -42,7 +42,7 @@ For provisioning you will need this scope.
 
 6. **Permissions for the Slack Connect invite action**: `invite_external_user_to_channel` is registered on the `workspace` resource type and calls [`conversations.inviteShared`](https://docs.slack.dev/reference/methods/conversations.inviteShared) with the bot token. You need:
   - The optional `conversations.connect:write` bot token scope, and a paid Slack plan
-  - A workspace setting that allows apps to send Slack Connect invitations
+  - The workspace setting "Manage permissions for inviting people to channels" must allow the invitation (only limited invitations allowed means `external_limited` must stay `true`)
   - The app to be a member of the channel. The action joins a public channel by itself; a channel member must add the app to a private channel
   - Arguments: `channel_id`, exactly one of `email` or `user_id`, and optionally `external_limited` (default `true`). One person per call; the person must still accept the invitation. Prefer `email`: Slack accepts `user_id` only for someone your app already shares a channel with
 

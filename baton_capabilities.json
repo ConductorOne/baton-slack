@@ -144,9 +144,6 @@
               },
               {
                 "permission": "groups:read"
-              },
-              {
-                "permission": "conversations.connect:write"
               }
             ]
           }
@@ -174,9 +171,6 @@
           },
           {
             "permission": "groups:read"
-          },
-          {
-            "permission": "conversations.connect:write"
           }
         ]
       }

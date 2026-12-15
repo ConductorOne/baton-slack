@@ -55,18 +55,18 @@ Connector actions are custom capabilities that extend C1 automations with app-sp
 |-------------|-------------------|-------------|
 | enable_user | `user_id` (string, required) | Activate a Slack user account by setting active to true via SCIM API |
 | disable_user     | `user_id` (string, required) | Deactivate a Slack user account by setting active to false via SCIM API |
-| invite_external_user_to_channel | Resource type: `workspace`<br/>`channel_id` (string, required)<br/>`email` (string) or `user_id` (string): set exactly one<br/>`external_limited` (bool, optional, default `true`) | Send a Slack Connect invitation that invites one person outside your Slack organization to a channel. Returns `success`, `message`, `invite_id`, `channel_id`, and `is_legacy_shared_channel`. |
+| invite_external_user_to_channel | Resource type: `workspace`<br/>`channel_id` (string, required)<br/>`email` (string) or `user_id` (string): set exactly one<br/>`external_limited` (bool, optional, default `true`) | Send a Slack Connect invitation to one person outside your Slack organization, for a channel you choose. Returns `success`, `message`, `invite_id`, `channel_id`, and `is_legacy_shared_channel`. |
 
 #### Inviting external people with Slack Connect
 
-The `invite_external_user_to_channel` action is scoped to the **workspace** resource type, so choose the `workspace` resource type when you pick it in the **Perform connector action** step. It calls Slack's [`conversations.inviteShared`](https://docs.slack.dev/reference/methods/conversations.inviteShared) method. The invited person keeps their own Slack account.
+The `invite_external_user_to_channel` action is scoped to the **workspace** resource type, so choose the `workspace` resource type when you pick it in the **Perform connector action** step.
 
 Before you use it:
 
 - The workspace must be on a paid Slack plan.
 - Add the optional `conversations.connect:write` bot token scope to the Slack app (see **Step 1** under **Gather Slack credentials**), then reinstall the app.
 - The connector must use the app's bot token.
-- The workspace must allow apps to send Slack Connect invitations. If it does not, the action fails with a permission error.
+- The workspace must allow inviting people outside your organization to channels (Slack setting **Manage permissions for inviting people to channels**). If it does not, the action fails with a permission error. If it allows only limited invitations, setting `external_limited` to `false` fails the same way.
 - The Slack app must be a member of the channel. If it is not, the action tries to join the channel once, which needs the `channels:join` scope. That works for a public channel. For a private channel, a channel member must add the app to the channel first.
 
 How it behaves:
@@ -122,7 +122,7 @@ Scroll down to the **Scopes** section of the page. In the **Bot Token Scopes** a
    - conversations.connect:write
 
    <Tip>
-   The `conversations.connect:write` scope lets the app send Slack Connect invitations. Sync does not need it. It requires a paid Slack plan, and the workspace must allow apps to send Slack Connect invitations.
+   Sync does not need the `conversations.connect:write` scope.
    </Tip>
 </Step>
 <Step>

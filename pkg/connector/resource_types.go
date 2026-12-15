@@ -47,8 +47,6 @@ var (
 				"channels:join",
 				"channels:read",
 				"groups:read",
-				// Bot Token Scope for the invite_external_user_to_channel action
-				"conversations.connect:write",
 			),
 		),
 	}
