@@ -73,7 +73,8 @@ How it behaves:
 
 - Each call invites one person. Provide exactly one of `email` or `user_id`. A blank value is treated as not set, so an automation can map both arguments and fill only one.
 - Use `email` in most cases. Slack accepts `user_id` only for a person your app already knows, meaning a channel is already shared between your organization and theirs.
-- A channel can have only one pending Slack Connect invitation at a time. A second invitation to the same channel fails while the first is still pending.
+- Sending the same invitation again sends the person a second invitation email. Slack does not report it as a duplicate, and C1 can repeat an invocation after a network error, so a person may get more than one email.
+- For a private channel the app is not in, Slack reports the channel as not found. Add the app to the channel and run the action again.
 - `external_limited` defaults to `true`: the person can post in the channel but cannot invite others to it.
 - The invited person must still accept the invitation in Slack. The action returns as soon as Slack sends the invitation and does not wait for it to be accepted.
 - If the person is already a member of the channel, the action succeeds with an empty `invite_id`.

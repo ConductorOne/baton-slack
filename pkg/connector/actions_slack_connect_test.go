@@ -460,7 +460,8 @@ func TestInviteExternalUser_SlackErrors(t *testing.T) {
 		{slackCode: "restricted_action", want: codes.PermissionDenied, wantMessage: "Manage permissions for inviting people to channels"},
 		{slackCode: "missing_scope", want: codes.PermissionDenied, wantMessage: "conversations.connect:write"},
 		{slackCode: "not_paid", want: codes.FailedPrecondition, wantMessage: "paid Slack plan"},
-		{slackCode: "channel_not_found", want: codes.NotFound, wantMessage: "Check the channel ID"},
+		{slackCode: "channel_not_found", want: codes.NotFound, wantMessage: "add the Slack app to it first"},
+		{slackCode: "user_not_found", want: codes.NotFound, wantMessage: "invite by email instead"},
 		{slackCode: "invalid_email", want: codes.InvalidArgument, wantMessage: "email address"},
 		{slackCode: "connection_limit_exceeded_pending", want: codes.FailedPrecondition, wantMessage: "may already have sent"},
 	}

@@ -250,9 +250,9 @@ func slackErrorCode(err error) string {
 // inviteExternalUserToChannel sends a Slack Connect invitation with
 // conversations.inviteShared. It returns an error for every failure, because
 // C1 does not treat success=false as a failed invocation. A repeat for someone
-// already in the channel succeeds, but a repeat while the first invitation is
-// still pending fails with connection_limit_exceeded_pending, which Slack
-// reports per channel, not per person.
+// already in the channel succeeds. A repeat while the first invitation is
+// still pending sends a second invitation: Slack does not report it as a
+// duplicate (seen live on a Pro workspace).
 func (o *workspaceResourceType) inviteExternalUserToChannel(
 	ctx context.Context,
 	args *structpb.Struct,
@@ -380,7 +380,10 @@ func inviteFailureMessage(slackCode string, channelID string) string {
 	case "not_paid":
 		fix = "Slack Connect needs a paid Slack plan"
 	case "channel_not_found":
-		fix = "Slack could not find the channel. Check the channel ID, and that the Slack app can see the channel"
+		fix = "Slack could not find the channel. Check the channel ID. " +
+			"For a private channel, a channel member must add the Slack app to it first, because the app cannot see private channels it is not in"
+	case "user_not_found":
+		fix = "Slack could not find that user ID. A user ID works only for a person the app already shares a channel with; invite by email instead"
 	case "invalid_channel_type", "cannot_share_mandatory_channel", "cannot_share_cross_workspace_channel", "not_supported":
 		fix = "this channel cannot be shared through Slack Connect. Use a regular public or private channel"
 	case "connection_limit_exceeded_pending":
