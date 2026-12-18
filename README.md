@@ -1,8 +1,8 @@
-`baton-slack` is a connector for Slack built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It communicates with the Slack API to sync data about workspaces, users, user groups, and channels.
+`baton-slack` is a connector for Slack built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It communicates with the Slack API to sync data about workspaces, users, user groups, workspace roles and IDP groups.
 
 Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more the project in general.
 
-> **Note**: For grant and revoke operations on roles, and account creation/management features, please use [`baton-slack-enterprise`](https://github.com/conductorone/baton-slack-enterprise) instead. This connector focuses on read-only syncing of Slack resources.
+> **Note**: For grant and revoke operations on roles, and account creation/management features, please use [`baton-slack-enterprise`](https://github.com/conductorone/baton-slack-enterprise) instead. This connector syncs Slack resources and provisions IDP group membership.
 
 # Getting Started
 
@@ -73,11 +73,7 @@ baton resources
 - Workspaces
 - Users
 - User Groups
-- Channels
 - Workspace roles
-
-Business+ additional resources:
-- Business+ roles
 
 With SSO configured (Business+ plan):
 - IDP groups
