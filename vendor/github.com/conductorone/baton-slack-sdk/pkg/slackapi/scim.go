@@ -27,7 +27,7 @@ func (c *Client) scimListURL(template string, query map[string]any) *url.URL {
 // the request, including a DELETE, at another resource. Slack IDs never do.
 func (c *Client) scimResourceURL(template string, id string) (*url.URL, error) {
 	if id == "" || id == "." || id == ".." || strings.Contains(id, "/") {
-		return nil, status.Errorf(codes.InvalidArgument, "invalid SCIM resource ID %q", id)
+		return nil, status.Error(codes.InvalidArgument, "invalid SCIM resource ID")
 	}
 	return c.getUrl(fmt.Sprintf(template, c.scimVersion, id), nil, true), nil
 }
@@ -120,9 +120,9 @@ func (c *Client) AddUserToGroup(ctx context.Context, groupID string, user string
 }
 
 // RemoveUserFromGroup removes user from a SCIM group and reports whether the
-// user was a member. Slack documents {"op":"remove","path":"members","value":[...]}
-// for removing one member; unlike "replace" with the remaining list, it also
-// works for the last member and can't drop a member added concurrently.
+// user was a member. It sends {"op":"remove","path":"members","value":[...]},
+// the SCIM v2 form Slack documents for removing one member. Unlike "replace"
+// with the remaining list, it can't drop a member added concurrently.
 func (c *Client) RemoveUserFromGroup(ctx context.Context, groupID string, user string) (bool, *v2.RateLimitDescription, error) {
 	isMember, ratelimitData, err := c.isGroupMember(ctx, groupID, user)
 	if err != nil {

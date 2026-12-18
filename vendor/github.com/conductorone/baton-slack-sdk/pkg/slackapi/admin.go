@@ -2,10 +2,11 @@ package slackapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // The calls in this file are Enterprise Grid admin methods. They all use the
@@ -26,7 +27,7 @@ func workspaceRolePath(roleID string) (string, error) {
 	case RegularRoleID, MemberRoleID:
 		return UrlPathSetRegular, nil
 	default:
-		return "", fmt.Errorf("invalid role type: %s", roleID)
+		return "", status.Errorf(codes.InvalidArgument, "invalid role type: %s", roleID)
 	}
 }
 
@@ -91,12 +92,13 @@ type roleAssignmentResponse struct {
 	RejectedEntities []string `json:"rejected_entities"`
 }
 
-// withRejections adds Slack's rejected_users / rejected_entities to err, when there are any.
+// withRejections adds Slack's rejection lists to err, when there are any. User
+// IDs are counted, not listed, to keep user data out of errors.
 func (r *roleAssignmentResponse) withRejections(err error) error {
 	if len(r.RejectedUsers) == 0 && len(r.RejectedEntities) == 0 {
 		return err
 	}
-	return fmt.Errorf("%w - rejected_users: %v, rejected_entities: %v", err, r.RejectedUsers, r.RejectedEntities)
+	return fmt.Errorf("%w - rejected users: %d, rejected_entities: %v", err, len(r.RejectedUsers), r.RejectedEntities)
 }
 
 func roleAssignmentParams(roleID, userID, teamID string) map[string]any {
@@ -110,7 +112,7 @@ func roleAssignmentParams(roleID, userID, teamID string) map[string]any {
 // AssignEnterpriseRole calls admin.roles.addAssignments as JSON for one user on one entity.
 func (c *Client) AssignEnterpriseRole(ctx context.Context, roleID string, userID string, teamID string) (*v2.RateLimitDescription, error) {
 	if c.enterpriseID == "" {
-		return nil, errors.New("enterprise ID is required for role assignment")
+		return nil, status.Error(codes.FailedPrecondition, "enterprise ID is required for role assignment")
 	}
 
 	var response roleAssignmentResponse
@@ -124,7 +126,7 @@ func (c *Client) AssignEnterpriseRole(ctx context.Context, roleID string, userID
 // UnassignEnterpriseRole calls admin.roles.removeAssignments as a form post for one user on one entity.
 func (c *Client) UnassignEnterpriseRole(ctx context.Context, roleID string, userID string, teamID string) (*v2.RateLimitDescription, error) {
 	if c.enterpriseID == "" {
-		return nil, errors.New("enterprise ID is required for role removal")
+		return nil, status.Error(codes.FailedPrecondition, "enterprise ID is required for role removal")
 	}
 
 	var response roleAssignmentResponse

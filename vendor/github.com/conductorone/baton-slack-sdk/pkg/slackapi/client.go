@@ -84,8 +84,8 @@ func New(cfg Config) (*Client, error) {
 	}, nil
 }
 
-// NewClient is New with positional arguments, the constructor
-// baton-slack-enterprise has always called. token is the user token.
+// NewClient is New with positional arguments, as baton-slack-enterprise calls
+// it. token is the user token.
 func NewClient(
 	httpClient *http.Client,
 	token string,

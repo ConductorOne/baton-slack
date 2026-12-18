@@ -7,7 +7,7 @@ import (
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 )
 
-// withCursor adds cursor to values unless it is empty: Slack rejects an empty cursor argument.
+// withCursor adds cursor to values unless it is empty, so the first page sends no cursor.
 func withCursor(values map[string]any, cursor string) map[string]any {
 	if cursor != "" {
 		values[cursorKey] = cursor

@@ -18,8 +18,8 @@ import (
 const (
 	SlackErrUserAlreadyTeamMember = "user_already_team_member"
 	SlackErrUserAlreadyDeleted    = "user_already_deleted"
-	// SlackErrNoSuchSubteam comes back for disabled or deleted user groups. It
-	// also shows up transiently for live ones, and a retry clears it.
+	// SlackErrNoSuchSubteam is Slack's "No usergroup found". The connectors have
+	// observed it transiently for live groups too, where a retry cleared it.
 	SlackErrNoSuchSubteam = "no_such_subteam"
 	// SlackErrOrgAdminToRegular is how admin.users.setRegular refuses an org-level admin or owner.
 	SlackErrOrgAdminToRegular = "cannot_set_org_admin_to_regular_at_workspace_level"
@@ -107,7 +107,9 @@ func WrapError(err error, contextMsg string, annos *annotations.Annotations) err
 		if len(slackErrResp.ResponseMetadata.Warnings) > 0 {
 			contextMsg = fmt.Sprintf("%s (warnings: %v)", contextMsg, slackErrResp.ResponseMetadata.Warnings)
 		}
-		// ok:false with "ratelimited" arrives on HTTP 200 with no Retry-After, so use a default backoff.
+		// Every error MapSlackErrorToGRPCCode calls Unavailable (ratelimited,
+		// internal_error, service_unavailable, ...) gets a default backoff: slack-go
+		// handles a real 429 above, so no Retry-After value reaches this branch.
 		if grpcCode == codes.Unavailable {
 			rlDesc := rateLimitDescription(defaultRateLimitRetryAfter)
 			if annos != nil {

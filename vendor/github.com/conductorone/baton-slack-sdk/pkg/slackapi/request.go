@@ -11,8 +11,6 @@ import (
 
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/uhttp"
-	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
-	"go.uber.org/zap"
 )
 
 // toValues encodes a payload as form or query values. A []string becomes one
@@ -94,8 +92,8 @@ func (c *Client) postJSON(
 }
 
 // doRequest sends the request, decodes a JSON body into target and turns a
-// Slack {"ok":false} body into a gRPC status error. It never logs a response
-// body or URL: bodies carry names and emails, and SCIM paths carry user IDs.
+// Slack {"ok":false} body into a gRPC status error. It logs no response body
+// or URL itself: bodies carry names and emails, and SCIM paths carry user IDs.
 func (c *Client) doRequest(
 	ctx context.Context,
 	method string,
@@ -126,14 +124,7 @@ func (c *Client) doRequest(
 	}
 
 	if err := json.Unmarshal(bodyBytes, target); err != nil {
-		ctxzap.Extract(ctx).Error(
-			"failed to decode Slack response",
-			zap.String("method", method),
-			zap.Int("status_code", response.StatusCode),
-			zap.Int("body_bytes", len(bodyBytes)),
-			zap.Error(err),
-		)
-		return nil, fmt.Errorf("unmarshaling response: %w", err)
+		return &ratelimitData, fmt.Errorf("unmarshaling %s response (status %d, %d bytes): %w", method, response.StatusCode, len(bodyBytes), err)
 	}
 
 	if response.StatusCode == http.StatusOK {
