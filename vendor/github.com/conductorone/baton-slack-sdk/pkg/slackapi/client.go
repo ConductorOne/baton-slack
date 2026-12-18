@@ -1,7 +1,9 @@
 package slackapi
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 
@@ -63,14 +65,17 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if parsedAPIURL.Scheme == "" || parsedAPIURL.Host == "" {
+		return nil, errors.New("slackapi: BaseURL needs a scheme and host, like https://slack.example")
+	}
 	parsedScimURL, err := url.Parse(scimURL)
 	if err != nil {
 		return nil, err
 	}
 
-	wrapper := uhttp.NewBaseHttpClient(cfg.HTTPClient)
-	if wrapper == nil {
-		return nil, errors.New("slackapi: creating the HTTP client failed")
+	wrapper, err := uhttp.NewBaseHttpClientWithContext(context.Background(), cfg.HTTPClient)
+	if err != nil {
+		return nil, fmt.Errorf("slackapi: creating the HTTP client: %w", err)
 	}
 
 	return &Client{

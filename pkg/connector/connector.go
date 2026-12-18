@@ -134,6 +134,7 @@ func NewSlack(ctx context.Context, apiKey, businessPlusKey string, govEnv bool, 
 			UserToken:  businessPlusKey,
 			BotToken:   apiKey,
 			Gov:        govEnv,
+			BaseURL:    baseURL,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("failed to create Business+ client. Error: %w", err)

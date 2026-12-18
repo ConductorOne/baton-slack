@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
@@ -110,7 +111,7 @@ func (c *Client) doRequest(
 	var ratelimitData v2.RateLimitDescription
 	response, err := c.wrapper.Do(request, uhttp.WithRatelimitData(&ratelimitData))
 	if err != nil {
-		return &ratelimitData, err
+		return &ratelimitData, withSlackErrorCode(err, response)
 	}
 	defer response.Body.Close()
 
@@ -134,4 +135,36 @@ func (c *Client) doRequest(
 	}
 
 	return &ratelimitData, nil
+}
+
+// slackErrorCode matches Slack's error codes, such as missing_schema_element.
+// A body field that doesn't match is left out of the error: it could hold user data.
+var slackErrorCode = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
+// withSlackErrorCode adds the error code from a non-2xx body ("detail" for
+// SCIM, "error" for the Web API) to err, keeping its gRPC code.
+func withSlackErrorCode(err error, response *http.Response) error {
+	if response == nil || response.Body == nil {
+		return err
+	}
+	defer response.Body.Close()
+	body, readErr := io.ReadAll(io.LimitReader(response.Body, 4096))
+	if readErr != nil {
+		return err
+	}
+	var e struct {
+		Detail string `json:"detail"`
+		Error  string `json:"error"`
+	}
+	if json.Unmarshal(body, &e) != nil {
+		return err
+	}
+	code := e.Detail
+	if code == "" {
+		code = e.Error
+	}
+	if !slackErrorCode.MatchString(code) {
+		return err
+	}
+	return fmt.Errorf("%w (slack: %s)", err, code)
 }
