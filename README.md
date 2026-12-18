@@ -82,8 +82,8 @@ Business+ additional resources:
 With SSO configured (Business+ plan):
 - IDP groups
 
-If you have SSO configured for your Business+ organization you can also
-sync IDP groups and provision them. Just pass the `--sso-enabled=true` flag.
+If you have SSO configured for your Business+ organization, the connector also
+syncs IDP groups and can provision them when you pass the Business+ token.
 
 # Contributing, Support, and Issues
 
@@ -118,7 +118,6 @@ Flags:
       --log-level string          The log level: debug, info, warn, error ($BATON_LOG_LEVEL) (default "info")
   -p, --provisioning              This must be set in order for provisioning actions to be enabled ($BATON_PROVISIONING)
       --skip-full-sync            This must be set to skip a full sync ($BATON_SKIP_FULL_SYNC)
-      --sso-enabled               Flag indicating that the SSO has been configured for Enterprise Grid Organization. Enables usage of SCIM API ($BATON_SSO_ENABLED)
       --gov-env                   Flag indicating that is a GovSlack instance. ($BATON_GOV_ENV)
       --ticketing                 This must be set to enable ticketing support ($BATON_TICKETING)
       --token string              required: The Slack bot user oauth token used to connect to the Slack API ($BATON_TOKEN)
