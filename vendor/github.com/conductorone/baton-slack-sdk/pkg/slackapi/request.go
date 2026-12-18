@@ -148,6 +148,7 @@ func withSlackErrorCode(err error, response *http.Response) error {
 		return err
 	}
 	defer response.Body.Close()
+	// With BATON_DEBUG_PRINT_RESPONSE_BODY set, uhttp also prints this body once read.
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, 4096))
 	if readErr != nil {
 		return err
@@ -159,12 +160,10 @@ func withSlackErrorCode(err error, response *http.Response) error {
 	if json.Unmarshal(body, &e) != nil {
 		return err
 	}
-	code := e.Detail
-	if code == "" {
-		code = e.Error
+	for _, code := range []string{e.Detail, e.Error} {
+		if slackErrorCode.MatchString(code) {
+			return fmt.Errorf("%w (slack: %s)", err, code)
+		}
 	}
-	if !slackErrorCode.MatchString(code) {
-		return err
-	}
-	return fmt.Errorf("%w (slack: %s)", err, code)
+	return err
 }

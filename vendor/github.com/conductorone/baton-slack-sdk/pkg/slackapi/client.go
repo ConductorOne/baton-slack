@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/conductorone/baton-sdk/pkg/uhttp"
 )
@@ -56,7 +57,9 @@ func New(cfg Config) (*Client, error) {
 	apiURL, scimURL, scimVersion := baseUrl, baseScimUrl, ScimVersionV2
 	switch {
 	case cfg.BaseURL != "":
-		apiURL, scimURL = cfg.BaseURL, cfg.BaseURL
+		// slack-go takes the same --base-url ending in /api/, while this client adds /api itself.
+		base := strings.TrimSuffix(strings.TrimRight(cfg.BaseURL, "/"), "/api")
+		apiURL, scimURL = base, base
 	case cfg.Gov:
 		apiURL, scimURL, scimVersion = baseGovUrl, baseGovScimUrl, ScimVersionV1
 	}
