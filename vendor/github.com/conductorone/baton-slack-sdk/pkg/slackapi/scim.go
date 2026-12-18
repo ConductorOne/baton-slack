@@ -121,7 +121,7 @@ func (c *Client) AddUserToGroup(ctx context.Context, groupID string, user string
 
 // RemoveUserFromGroup removes user from a SCIM group and reports whether the
 // user was a member. It sends {"op":"remove","path":"members","value":[...]},
-// the SCIM v2 form Slack documents for removing one member. Unlike "replace"
+// the form Slack's SCIM v2 docs give for removing one member. Unlike "replace"
 // with the remaining list, it can't drop a member added concurrently.
 func (c *Client) RemoveUserFromGroup(ctx context.Context, groupID string, user string) (bool, *v2.RateLimitDescription, error) {
 	isMember, ratelimitData, err := c.isGroupMember(ctx, groupID, user)

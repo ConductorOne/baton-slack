@@ -8,7 +8,7 @@
 //   - the user token (xoxp, an admin's) for SCIM, admin.* and
 //     usergroups.users.update.
 //
-// Every method returns the rate-limit data uhttp read from the response. Slack
+// Every method that calls Slack returns the rate-limit data uhttp read from the response. Slack
 // reports most API failures as HTTP 200 with {"ok":false,"error":"..."}; the
 // client turns those into gRPC status errors through MapSlackErrorToGRPCCode,
 // and WrapError does the same for errors from the slack-go library.

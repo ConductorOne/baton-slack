@@ -18,8 +18,8 @@ import (
 const (
 	SlackErrUserAlreadyTeamMember = "user_already_team_member"
 	SlackErrUserAlreadyDeleted    = "user_already_deleted"
-	// SlackErrNoSuchSubteam is Slack's "No usergroup found". The connectors have
-	// observed it transiently for live groups too, where a retry cleared it.
+	// SlackErrNoSuchSubteam is Slack's "No usergroup found". It maps to NotFound,
+	// though the connectors have also seen it, transiently, for live groups.
 	SlackErrNoSuchSubteam = "no_such_subteam"
 	// SlackErrOrgAdminToRegular is how admin.users.setRegular refuses an org-level admin or owner.
 	SlackErrOrgAdminToRegular = "cannot_set_org_admin_to_regular_at_workspace_level"
