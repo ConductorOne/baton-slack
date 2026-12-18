@@ -139,7 +139,7 @@ func (c *Client) doRequest(
 
 // slackErrorCode matches Slack's error codes, such as missing_schema_element.
 // A body field that doesn't match is left out of the error: it could hold user data.
-var slackErrorCode = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+var slackErrorCode = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 
 // withSlackErrorCode adds the error code from a non-2xx body ("detail" for
 // SCIM, "error" for the Web API) to err, keeping its gRPC code.
