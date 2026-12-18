@@ -10,19 +10,19 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/types/entitlement"
 	resources "github.com/conductorone/baton-sdk/pkg/types/resource"
 
+	client "github.com/conductorone/baton-slack-sdk/pkg/slackapi"
 	"github.com/conductorone/baton-slack/pkg"
-	"github.com/conductorone/baton-slack/pkg/connector/client"
 )
 
 const (
-	PrimaryOwnerRoleID        = "primary_owner"
-	OwnerRoleID               = "owner"
-	AdminRoleID               = "admin"
-	MultiChannelGuestRoleID   = "multi_channel_guest"
-	SingleChannelGuestRoleID  = "single_channel_guest"
-	InvitedMemberRoleID       = "invited_member"
-	BotRoleID                 = "bot"
-	MemberRoleID              = "member"
+	PrimaryOwnerRoleID        = client.PrimaryOwnerRoleID
+	OwnerRoleID               = client.OwnerRoleID
+	AdminRoleID               = client.AdminRoleID
+	MultiChannelGuestRoleID   = client.MultiChannelGuestRoleID
+	SingleChannelGuestRoleID  = client.SingleChannelGuestRoleID
+	InvitedMemberRoleID       = client.InvitedMemberRoleID
+	BotRoleID                 = client.BotRoleID
+	MemberRoleID              = client.MemberRoleID
 	RoleAssignmentEntitlement = "assigned"
 )
 

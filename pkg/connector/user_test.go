@@ -9,7 +9,7 @@ import (
 
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	resources "github.com/conductorone/baton-sdk/pkg/types/resource"
-	"github.com/conductorone/baton-slack/pkg/connector/client"
+	client "github.com/conductorone/baton-slack-sdk/pkg/slackapi"
 	"github.com/slack-go/slack"
 )
 

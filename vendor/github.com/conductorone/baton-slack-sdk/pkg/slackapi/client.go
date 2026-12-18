@@ -1,0 +1,105 @@
+package slackapi
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+
+	"github.com/conductorone/baton-sdk/pkg/uhttp"
+)
+
+const (
+	PageSizeDefault = 100
+
+	ScimVersionV2 = "v2"
+	ScimVersionV1 = "v1"
+
+	teamIDKey = "team_id"
+	userIDKey = "user_id"
+	cursorKey = "cursor"
+)
+
+// Config holds everything New needs. Only HTTPClient is required; a method
+// whose token is empty sends an empty bearer token and Slack answers not_authed.
+type Config struct {
+	HTTPClient *http.Client
+	// UserToken is an admin's user token (xoxp): SCIM, admin.* and usergroups.users.update.
+	UserToken string
+	// BotToken is the app's bot token (xoxb): workspace-scoped reads.
+	BotToken string
+	// EnterpriseID is the Grid org ID. Only enterprise role assignment needs it.
+	EnterpriseID string
+	// Gov points the client at GovSlack (slack-gov.com) and SCIM v1.
+	Gov bool
+	// BaseURL replaces both the Web API and the SCIM host, for tests and mocks.
+	// It wins over Gov.
+	BaseURL string
+}
+
+type Client struct {
+	baseScimUrl  *url.URL
+	baseUrl      *url.URL
+	token        string
+	enterpriseID string
+	botToken     string
+	scimVersion  string
+	wrapper      *uhttp.BaseHttpClient
+}
+
+func New(cfg Config) (*Client, error) {
+	if cfg.HTTPClient == nil {
+		return nil, errors.New("slackapi: HTTPClient is required")
+	}
+
+	apiURL, scimURL, scimVersion := baseUrl, baseScimUrl, ScimVersionV2
+	switch {
+	case cfg.BaseURL != "":
+		apiURL, scimURL = cfg.BaseURL, cfg.BaseURL
+	case cfg.Gov:
+		apiURL, scimURL, scimVersion = baseGovUrl, baseGovScimUrl, ScimVersionV1
+	}
+
+	parsedAPIURL, err := url.Parse(apiURL)
+	if err != nil {
+		return nil, err
+	}
+	parsedScimURL, err := url.Parse(scimURL)
+	if err != nil {
+		return nil, err
+	}
+
+	wrapper := uhttp.NewBaseHttpClient(cfg.HTTPClient)
+	if wrapper == nil {
+		return nil, errors.New("slackapi: creating the HTTP client failed")
+	}
+
+	return &Client{
+		baseUrl:      parsedAPIURL,
+		baseScimUrl:  parsedScimURL,
+		token:        cfg.UserToken,
+		enterpriseID: cfg.EnterpriseID,
+		botToken:     cfg.BotToken,
+		scimVersion:  scimVersion,
+		wrapper:      wrapper,
+	}, nil
+}
+
+// NewClient is New with positional arguments, the constructor
+// baton-slack-enterprise has always called. token is the user token.
+func NewClient(
+	httpClient *http.Client,
+	token string,
+	botToken string,
+	enterpriseID string,
+	govEnv bool,
+	baseURLOverride string,
+) (*Client, error) {
+	return New(Config{
+		HTTPClient:   httpClient,
+		UserToken:    token,
+		BotToken:     botToken,
+		EnterpriseID: enterpriseID,
+		Gov:          govEnv,
+		BaseURL:      baseURLOverride,
+	})
+}

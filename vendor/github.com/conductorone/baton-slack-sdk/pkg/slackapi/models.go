@@ -1,4 +1,4 @@
-package client
+package slackapi
 
 import "github.com/slack-go/slack"
 
@@ -26,6 +26,26 @@ type SCIMResponse[T any] struct {
 	TotalResults int      `json:"totalResults"`
 	ItemsPerPage int      `json:"itemsPerPage"`
 	StartIndex   int      `json:"startIndex"`
+}
+
+type UserAdmin struct {
+	ID                string   `json:"id"`
+	Email             string   `json:"email"`
+	IsAdmin           bool     `json:"is_admin"`
+	IsOwner           bool     `json:"is_owner"`
+	IsPrimaryOwner    bool     `json:"is_primary_owner"`
+	IsRestricted      bool     `json:"is_restricted"`
+	IsUltraRestricted bool     `json:"is_ultra_restricted"`
+	IsBot             bool     `json:"is_bot"`
+	Username          string   `json:"username"`
+	FullName          string   `json:"full_name"`
+	IsActive          bool     `json:"is_active"`
+	DateCreated       int      `json:"date_created"`
+	DeactivatedTs     int      `json:"deactivated_ts"`
+	ExpirationTs      int      `json:"expiration_ts"`
+	Workspaces        []string `json:"workspaces"`
+	Has2Fa            bool     `json:"has_2fa"`
+	HasSso            bool     `json:"has_sso"`
 }
 
 type RoleAssignment struct {
@@ -91,7 +111,7 @@ type UserResource struct {
 	Addresses                                         []Address                                              `json:"addresses"`
 	PhoneNumbers                                      []PhoneNumber                                          `json:"phoneNumbers"`
 	UserType                                          string                                                 `json:"userType"`
-	Roles                                             []Email                                                `json:"roles"`
+	Roles                                             []Role                                                 `json:"roles"`
 	PreferredLanguage                                 string                                                 `json:"preferredLanguage"`
 	Locale                                            string                                                 `json:"locale"`
 	UrnIETFParamsScimSchemasExtensionEnterprise20User UrnIETFParamsScimSchemasExtensionEnterprise20UserClass `json:"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"`
@@ -106,6 +126,10 @@ type Address struct {
 }
 
 type Email struct {
+	Value   string `json:"value"`
+	Primary bool   `json:"primary"`
+}
+type Role struct {
 	Value   string `json:"value"`
 	Primary bool   `json:"primary"`
 }
@@ -171,4 +195,13 @@ type ScimOperate struct {
 
 type UserID struct {
 	Value string `json:"value"`
+}
+
+// WorkspaceUserRole holds a user's role flags in a single workspace.
+// Found is false when the user is not an admin or owner of the workspace.
+type WorkspaceUserRole struct {
+	Found          bool
+	IsPrimaryOwner bool
+	IsOwner        bool
+	IsAdmin        bool
 }

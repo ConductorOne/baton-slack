@@ -11,7 +11,7 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/types/grant"
 	"github.com/conductorone/baton-sdk/pkg/types/resource"
 
-	"github.com/conductorone/baton-slack/pkg/connector/client"
+	client "github.com/conductorone/baton-slack-sdk/pkg/slackapi"
 	"github.com/slack-go/slack"
 )
 
@@ -138,7 +138,11 @@ func (o *userGroupResourceType) Grants(
 	error,
 ) {
 	var outputAnnotations annotations.Annotations
-	groupMembers, err := o.client.GetUserGroupMembersContext(ctx, res.Id.Resource)
+	var memberOpts []slack.GetUserGroupMembersOption
+	if res.ParentResourceId != nil {
+		memberOpts = append(memberOpts, slack.GetUserGroupMembersOptionTeamID(res.ParentResourceId.Resource))
+	}
+	groupMembers, err := o.client.GetUserGroupMembersContext(ctx, res.Id.Resource, memberOpts...)
 	if err != nil {
 		return nil, &resource.SyncOpResults{Annotations: outputAnnotations}, client.WrapError(err, fmt.Sprintf("fetching user group members for group %s", res.Id.Resource), &outputAnnotations)
 	}

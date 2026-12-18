@@ -9,8 +9,8 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/cli"
 	"github.com/conductorone/baton-sdk/pkg/connectorbuilder"
 	"github.com/conductorone/baton-sdk/pkg/uhttp"
+	client "github.com/conductorone/baton-slack-sdk/pkg/slackapi"
 	cfg "github.com/conductorone/baton-slack/pkg/config"
-	"github.com/conductorone/baton-slack/pkg/connector/client"
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
 	"github.com/slack-go/slack"
 	"go.uber.org/zap"
@@ -129,12 +129,12 @@ func NewSlack(ctx context.Context, apiKey, businessPlusKey string, govEnv bool, 
 	var businessPlusClient *client.Client
 	if businessPlusKey != "" {
 		var err error
-		businessPlusClient, err = client.NewClient(
-			httpClient,
-			businessPlusKey,
-			apiKey,
-			govEnv,
-		)
+		businessPlusClient, err = client.New(client.Config{
+			HTTPClient: httpClient,
+			UserToken:  businessPlusKey,
+			BotToken:   apiKey,
+			Gov:        govEnv,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("failed to create Business+ client. Error: %w", err)
 		}

@@ -9,8 +9,8 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/types/entitlement"
 	"github.com/conductorone/baton-sdk/pkg/types/grant"
 	resources "github.com/conductorone/baton-sdk/pkg/types/resource"
+	client "github.com/conductorone/baton-slack-sdk/pkg/slackapi"
 	"github.com/conductorone/baton-slack/pkg"
-	"github.com/conductorone/baton-slack/pkg/connector/client"
 	"github.com/slack-go/slack"
 )
 

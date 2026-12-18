@@ -11,8 +11,8 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/types/grant"
 	resources "github.com/conductorone/baton-sdk/pkg/types/resource"
 
+	client "github.com/conductorone/baton-slack-sdk/pkg/slackapi"
 	"github.com/conductorone/baton-slack/pkg"
-	"github.com/conductorone/baton-slack/pkg/connector/client"
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
 	"go.uber.org/zap"
 )

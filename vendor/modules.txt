@@ -364,6 +364,9 @@ github.com/conductorone/baton-sdk/pkg/uotel
 github.com/conductorone/baton-sdk/pkg/uotel/uotelzap
 github.com/conductorone/baton-sdk/pkg/ustrings
 github.com/conductorone/baton-sdk/pkg/utls
+# github.com/conductorone/baton-slack-sdk v0.0.0 => /home/kanon/work/baton-slack-sdk
+## explicit; go 1.27.4
+github.com/conductorone/baton-slack-sdk/pkg/slackapi
 # github.com/conductorone/dpop v0.4.1
 ## explicit; go 1.26.0
 github.com/conductorone/dpop/pkg/dpop
@@ -939,3 +942,4 @@ google.golang.org/protobuf/types/known/wrapperspb
 # gopkg.in/yaml.v2 v2.4.0
 ## explicit; go 1.15
 gopkg.in/yaml.v2
+# github.com/conductorone/baton-slack-sdk => /home/kanon/work/baton-slack-sdk
