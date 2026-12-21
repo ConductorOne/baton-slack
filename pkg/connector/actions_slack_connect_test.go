@@ -463,7 +463,7 @@ func TestInviteExternalUser_SlackErrors(t *testing.T) {
 		{slackCode: "channel_not_found", want: codes.NotFound, wantMessage: "add the Slack app to it first"},
 		{slackCode: "user_not_found", want: codes.NotFound, wantMessage: "invite by email instead"},
 		{slackCode: "invalid_email", want: codes.InvalidArgument, wantMessage: "email address"},
-		{slackCode: "connection_limit_exceeded_pending", want: codes.FailedPrecondition, wantMessage: "may already have sent"},
+		{slackCode: "connection_limit_exceeded_pending", want: codes.FailedPrecondition, wantMessage: "pending Slack Connect invitation blocks this one"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.slackCode, func(t *testing.T) {

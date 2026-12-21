@@ -387,8 +387,8 @@ func inviteFailureMessage(slackCode string, channelID string) string {
 	case "invalid_channel_type", "cannot_share_mandatory_channel", "cannot_share_cross_workspace_channel", "not_supported":
 		fix = "this channel cannot be shared through Slack Connect. Use a regular public or private channel"
 	case "connection_limit_exceeded_pending":
-		fix = "the channel already has a pending Slack Connect invitation, and Slack allows one at a time. " +
-			"If this request was retried, the first attempt may already have sent the invitation"
+		fix = "Slack says a pending Slack Connect invitation blocks this one. " +
+			"Wait until it is accepted or expires, then try again"
 	case "channel_archived":
 		fix = "the channel is archived. Unarchive it or pick another channel"
 	case "invalid_email":

@@ -187,6 +187,13 @@ func TestMapSlackErrorToGRPCCode(t *testing.T) {
 		{"too_many_members", codes.FailedPrecondition},
 		{"not_workspace_member", codes.FailedPrecondition},
 		{"not_supported", codes.FailedPrecondition},
+		{"team_added_to_org", codes.FailedPrecondition},
+		{"org_login_required", codes.FailedPrecondition},
+		{"accesslimited", codes.PermissionDenied},
+		{"url_in_message", codes.InvalidArgument},
+		{"message_too_long", codes.InvalidArgument},
+		{"invite_lookup_error", codes.Internal},
+		{"invite_not_found", codes.Internal},
 	}
 
 	for _, tc := range tests {
@@ -227,6 +234,8 @@ func TestSlackConnectCodesDoNotHitEarlierBranches(t *testing.T) {
 		"too_many_emails", "channel_is_limited_access", "channel_archived", "is_archived",
 		"cannot_share_cross_workspace_channel", "method_not_supported_for_channel_type",
 		"app_cannot_join_channel", "too_many_members", "not_workspace_member", "not_supported",
+		"team_added_to_org", "org_login_required", "accesslimited", "url_in_message", "message_too_long",
+		"invite_lookup_error", "invite_not_found",
 	}
 	for _, code := range slackConnectCodes {
 		for _, pattern := range earlierPatterns {
