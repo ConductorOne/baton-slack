@@ -147,7 +147,9 @@ func MapSlackErrorToGRPCCode(slackError string) codes.Code {
 		return codes.PermissionDenied
 	}
 
-	if containsAny(err, "ratelimited") {
+	// conversations.inviteShared returns "ratelimit" for its per-user limit on
+	// invites by email; "ratelimited" contains it.
+	if containsAny(err, "ratelimit") {
 		return codes.Unavailable
 	}
 
@@ -184,6 +186,41 @@ func MapSlackErrorToGRPCCode(slackError string) codes.Code {
 
 	if containsAny(err, "method_deprecated", "deprecated_endpoint") {
 		return codes.Unimplemented
+	}
+
+	// Slack Connect codes, from conversations.inviteShared and conversations.join.
+	// TestSlackConnectCodesDoNotHitEarlierBranches keeps them clear of the branches above.
+	if containsAny(err, "channel_not_found") {
+		return codes.NotFound
+	}
+
+	if containsAny(err, "invalid_email", "recipients_not_specified", "invalid_channel_type", "too_many_emails",
+		"url_in_message", "message_too_long") {
+		return codes.InvalidArgument
+	}
+
+	if containsAny(err, "already_in_channel") {
+		return codes.AlreadyExists
+	}
+
+	if containsAny(err, "restricted_action", "no_external_invite_permission", "not_owner",
+		"channel_is_limited_access", "accesslimited") {
+		return codes.PermissionDenied
+	}
+
+	if containsAny(err, "invite_lookup_error", "invite_not_found") {
+		return codes.Internal
+	}
+
+	// connection_limit_exceeded also matches the legacy_ prefixed and _pending
+	// suffixed variants.
+	if containsAny(err, "not_in_channel", "not_paid", "not_allowed_for_grid_workspace",
+		"enterprise_is_restricted", "cannot_share_mandatory_channel", "connection_limit_exceeded",
+		"member_limit_exceeded", "inviter_email_not_verified", "channel_archived", "is_archived",
+		"cannot_share_cross_workspace_channel", "method_not_supported_for_channel_type",
+		"app_cannot_join_channel", "too_many_members", "not_workspace_member", "not_supported",
+		"team_added_to_org", "org_login_required") {
+		return codes.FailedPrecondition
 	}
 
 	return codes.Unknown
