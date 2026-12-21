@@ -208,7 +208,6 @@ func MapSlackErrorToGRPCCode(slackError string) codes.Code {
 		return codes.PermissionDenied
 	}
 
-	// Internal, not Unavailable: a retried invite can email the invitee twice.
 	if containsAny(err, "invite_lookup_error", "invite_not_found") {
 		return codes.Internal
 	}
