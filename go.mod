@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/conductorone/baton-sdk v0.51.1
-	github.com/conductorone/baton-slack-sdk v0.1.1
+	github.com/conductorone/baton-slack-sdk v0.1.2
 	github.com/ennyjfrick/ruleguard-logfatal v0.0.2
 	github.com/grpc-ecosystem/go-grpc-middleware v1.4.0
 	github.com/quasilyte/go-ruleguard/dsl v0.3.23

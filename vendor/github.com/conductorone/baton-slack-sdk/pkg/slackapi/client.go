@@ -35,8 +35,8 @@ type Config struct {
 	// Gov points the client at GovSlack (slack-gov.com) and SCIM v1.
 	Gov bool
 	// BaseURL replaces the Web API host, and the SCIM host too unless it is one
-	// of Slack's own hosts: Slack serves SCIM only from api.slack.com. Gov still
-	// decides the SCIM version.
+	// of Slack's own hosts: Slack serves SCIM only from api.slack.com
+	// (api.slack-gov.com on GovSlack). A slack-gov.com BaseURL implies Gov.
 	BaseURL string
 }
 
@@ -55,9 +55,9 @@ func New(cfg Config) (*Client, error) {
 		return nil, errors.New("slackapi: HTTPClient is required")
 	}
 
-	apiURL, scimURL, scimVersion := baseUrl, baseScimUrl, ScimVersionV2
+	apiURL := baseUrl
 	if cfg.Gov {
-		apiURL, scimURL, scimVersion = baseGovUrl, baseGovScimUrl, ScimVersionV1
+		apiURL = baseGovUrl
 	}
 	if cfg.BaseURL != "" {
 		// slack-go takes the same --base-url ending in /api/, while this client adds /api itself.
@@ -71,7 +71,13 @@ func New(cfg Config) (*Client, error) {
 	if parsedAPIURL.Scheme == "" || parsedAPIURL.Host == "" {
 		return nil, errors.New("slackapi: BaseURL needs a scheme and host, like https://slack.example")
 	}
-	if cfg.BaseURL != "" && !isSlackHost(parsedAPIURL.Hostname()) {
+	host := parsedAPIURL.Hostname()
+	onGovHost := isHostUnder(host, "slack-gov.com")
+	scimURL, scimVersion := baseScimUrl, ScimVersionV2
+	if cfg.Gov || onGovHost {
+		scimURL, scimVersion = baseGovScimUrl, ScimVersionV1
+	}
+	if !onGovHost && !isHostUnder(host, "slack.com") {
 		scimURL = apiURL
 	}
 	parsedScimURL, err := url.Parse(scimURL)
@@ -97,13 +103,8 @@ func New(cfg Config) (*Client, error) {
 	}, nil
 }
 
-func isSlackHost(host string) bool {
-	for _, domain := range []string{"slack.com", "slack-gov.com"} {
-		if host == domain || strings.HasSuffix(host, "."+domain) {
-			return true
-		}
-	}
-	return false
+func isHostUnder(host, domain string) bool {
+	return strings.EqualFold(host, domain) || strings.HasSuffix(strings.ToLower(host), "."+domain)
 }
 
 // NewClient is New with positional arguments. token is the user token.
