@@ -364,7 +364,7 @@ github.com/conductorone/baton-sdk/pkg/uotel
 github.com/conductorone/baton-sdk/pkg/uotel/uotelzap
 github.com/conductorone/baton-sdk/pkg/ustrings
 github.com/conductorone/baton-sdk/pkg/utls
-# github.com/conductorone/baton-slack-sdk v0.1.0
+# github.com/conductorone/baton-slack-sdk v0.1.1
 ## explicit; go 1.27.4
 github.com/conductorone/baton-slack-sdk/pkg/slackapi
 # github.com/conductorone/dpop v0.4.1

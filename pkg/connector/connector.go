@@ -114,7 +114,6 @@ func NewSlack(ctx context.Context, apiKey, businessPlusKey string, govEnv bool, 
 
 	logger := &slackLogger{ZapLog: l}
 	opts := []slack.Option{
-		slack.OptionDebug(true),
 		slack.OptionHTTPClient(httpClient),
 		slack.OptionLog(logger),
 	}

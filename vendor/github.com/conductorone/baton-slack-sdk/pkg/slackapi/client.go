@@ -34,8 +34,9 @@ type Config struct {
 	EnterpriseID string
 	// Gov points the client at GovSlack (slack-gov.com) and SCIM v1.
 	Gov bool
-	// BaseURL replaces both the Web API and the SCIM host, for tests and mocks.
-	// It wins over Gov.
+	// BaseURL replaces the Web API host, and the SCIM host too unless it is one
+	// of Slack's own hosts: Slack serves SCIM only from api.slack.com. Gov still
+	// decides the SCIM version.
 	BaseURL string
 }
 
@@ -55,13 +56,12 @@ func New(cfg Config) (*Client, error) {
 	}
 
 	apiURL, scimURL, scimVersion := baseUrl, baseScimUrl, ScimVersionV2
-	switch {
-	case cfg.BaseURL != "":
-		// slack-go takes the same --base-url ending in /api/, while this client adds /api itself.
-		base := strings.TrimSuffix(strings.TrimRight(cfg.BaseURL, "/"), "/api")
-		apiURL, scimURL = base, base
-	case cfg.Gov:
+	if cfg.Gov {
 		apiURL, scimURL, scimVersion = baseGovUrl, baseGovScimUrl, ScimVersionV1
+	}
+	if cfg.BaseURL != "" {
+		// slack-go takes the same --base-url ending in /api/, while this client adds /api itself.
+		apiURL = strings.TrimSuffix(strings.TrimRight(cfg.BaseURL, "/"), "/api")
 	}
 
 	parsedAPIURL, err := url.Parse(apiURL)
@@ -71,12 +71,17 @@ func New(cfg Config) (*Client, error) {
 	if parsedAPIURL.Scheme == "" || parsedAPIURL.Host == "" {
 		return nil, errors.New("slackapi: BaseURL needs a scheme and host, like https://slack.example")
 	}
+	if cfg.BaseURL != "" && !isSlackHost(parsedAPIURL.Hostname()) {
+		scimURL = apiURL
+	}
 	parsedScimURL, err := url.Parse(scimURL)
 	if err != nil {
 		return nil, err
 	}
 
-	wrapper, err := uhttp.NewBaseHttpClientWithContext(context.Background(), cfg.HTTPClient)
+	// uhttp stores a no-cache GET too. Keying on Cache-Control keeps isGroupMember's
+	// pre-change read from being served to a later GetIDPGroup.
+	wrapper, err := uhttp.NewBaseHttpClientWithContext(context.Background(), cfg.HTTPClient, uhttp.WithCacheKeyHeaders("Cache-Control"))
 	if err != nil {
 		return nil, fmt.Errorf("slackapi: creating the HTTP client: %w", err)
 	}
@@ -90,6 +95,15 @@ func New(cfg Config) (*Client, error) {
 		scimVersion:  scimVersion,
 		wrapper:      wrapper,
 	}, nil
+}
+
+func isSlackHost(host string) bool {
+	for _, domain := range []string{"slack.com", "slack-gov.com"} {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
 }
 
 // NewClient is New with positional arguments. token is the user token.

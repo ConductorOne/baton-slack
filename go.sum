@@ -84,8 +84,8 @@ github.com/cockroachdb/tokenbucket v0.0.0-20250429170803-42689b6311bb h1:3bCgBvB
 github.com/cockroachdb/tokenbucket v0.0.0-20250429170803-42689b6311bb/go.mod h1:7nc4anLGjupUW/PeY5qiNYsdNXj7zopG+eqsS7To5IQ=
 github.com/conductorone/baton-sdk v0.51.1 h1:KAopWdzzXiY5Yw8B/phFmsoHyr23DTlLkNo6cKMKXJ0=
 github.com/conductorone/baton-sdk v0.51.1/go.mod h1:wf901Oce9fk1uVSdNZh3UEekn3mrWxNmA0i1D5f4eR4=
-github.com/conductorone/baton-slack-sdk v0.1.0 h1:mYqsrpUtAE8ZGf2OkU6Joi8vwrrFv4X06K9DiQJQli4=
-github.com/conductorone/baton-slack-sdk v0.1.0/go.mod h1:ut4NKSUkbKZrDMRhnU94IJtNZouaEf69dbfPM7mVQI8=
+github.com/conductorone/baton-slack-sdk v0.1.1 h1:WKNkzrQwLEkM3+Y1x1ICcTfhuanJ6Dotd820P6u3Izg=
+github.com/conductorone/baton-slack-sdk v0.1.1/go.mod h1:ut4NKSUkbKZrDMRhnU94IJtNZouaEf69dbfPM7mVQI8=
 github.com/conductorone/dpop v0.4.1 h1:WVMp9PoQZsGwVsL9/Xbu7cjfBdcXK8Mkr6YfwIUbuM0=
 github.com/conductorone/dpop v0.4.1/go.mod h1:RbuFWSczNxgd/UKGcMSUxqxljHzLkMcKhDB8KGxKJUk=
 github.com/conductorone/dpop/integrations/dpop_grpc v0.4.1 h1:jkLvLnzPNYlEMQ7HK4X+SvLCC4bLNPfjDkXwWJjF6Bs=

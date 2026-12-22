@@ -88,17 +88,30 @@ func (c *Client) GetRoleAssignments(ctx context.Context, roleID string, cursor s
 
 type roleAssignmentResponse struct {
 	BaseResponse
-	RejectedUsers    []string `json:"rejected_users"`
-	RejectedEntities []string `json:"rejected_entities"`
+	RejectedUsers    []roleRejection `json:"rejected_users"`
+	RejectedEntities []roleRejection `json:"rejected_entities"`
 }
 
-// withRejections adds Slack's rejection lists to err, when there are any. User
-// IDs are counted, not listed, to keep user data out of errors.
+type roleRejection struct {
+	ID    string `json:"id"`
+	Error string `json:"error"`
+}
+
+// withRejections adds Slack's rejection reasons to err, when there are any. User
+// IDs are left out to keep user data out of errors.
 func (r *roleAssignmentResponse) withRejections(err error) error {
 	if len(r.RejectedUsers) == 0 && len(r.RejectedEntities) == 0 {
 		return err
 	}
-	return fmt.Errorf("%w - rejected users: %d, rejected_entities: %v", err, len(r.RejectedUsers), r.RejectedEntities)
+	users := make([]string, 0, len(r.RejectedUsers))
+	for _, u := range r.RejectedUsers {
+		users = append(users, u.Error)
+	}
+	entities := make([]string, 0, len(r.RejectedEntities))
+	for _, e := range r.RejectedEntities {
+		entities = append(entities, e.ID+": "+e.Error)
+	}
+	return fmt.Errorf("%w - rejected users: %v, rejected entities: %v", err, users, entities)
 }
 
 func roleAssignmentParams(roleID, userID, teamID string) map[string]any {
