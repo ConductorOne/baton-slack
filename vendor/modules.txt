@@ -290,8 +290,8 @@ github.com/cockroachdb/swiss
 # github.com/cockroachdb/tokenbucket v0.0.0-20250429170803-42689b6311bb
 ## explicit; go 1.19
 github.com/cockroachdb/tokenbucket
-# github.com/conductorone/baton-sdk v0.51.0
-## explicit; go 1.27.4
+# github.com/conductorone/baton-sdk v0.51.1
+## explicit; go 1.27.5
 github.com/conductorone/baton-sdk/internal/atomicfile
 github.com/conductorone/baton-sdk/internal/connector
 github.com/conductorone/baton-sdk/pb/c1/c1z/v1
@@ -364,7 +364,7 @@ github.com/conductorone/baton-sdk/pkg/uotel
 github.com/conductorone/baton-sdk/pkg/uotel/uotelzap
 github.com/conductorone/baton-sdk/pkg/ustrings
 github.com/conductorone/baton-sdk/pkg/utls
-# github.com/conductorone/baton-slack-sdk v0.0.0 => /home/kanon/work/baton-slack-sdk
+# github.com/conductorone/baton-slack-sdk v0.1.0
 ## explicit; go 1.27.4
 github.com/conductorone/baton-slack-sdk/pkg/slackapi
 # github.com/conductorone/dpop v0.4.1
@@ -942,4 +942,3 @@ google.golang.org/protobuf/types/known/wrapperspb
 # gopkg.in/yaml.v2 v2.4.0
 ## explicit; go 1.15
 gopkg.in/yaml.v2
-# github.com/conductorone/baton-slack-sdk => /home/kanon/work/baton-slack-sdk

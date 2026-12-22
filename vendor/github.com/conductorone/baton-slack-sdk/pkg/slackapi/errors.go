@@ -38,7 +38,9 @@ var slackErrorRules = []slackErrorRule{
 		"missing_scope", "access_denied", "not_allowed_token_type",
 		"team_access_not_granted", "no_permission", "ekm_access_denied",
 	}},
-	{codes.Unavailable, []string{"ratelimited"}},
+	// conversations.inviteShared returns "ratelimit" for its per-user limit on
+	// invites by email; "ratelimited" contains it.
+	{codes.Unavailable, []string{"ratelimit"}},
 	{codes.NotFound, []string{"user_not_found", SlackErrUserAlreadyDeleted, SlackErrNoSuchSubteam}},
 	{codes.AlreadyExists, []string{SlackErrUserAlreadyTeamMember}},
 	{codes.InvalidArgument, []string{
@@ -53,6 +55,29 @@ var slackErrorRules = []slackErrorRule{
 	{codes.Unavailable, []string{"internal_error", "service_unavailable", "request_timeout"}},
 	{codes.Internal, []string{"fatal_error"}},
 	{codes.Unimplemented, []string{"method_deprecated", "deprecated_endpoint"}},
+
+	// Slack Connect codes, from conversations.inviteShared and conversations.join.
+	{codes.NotFound, []string{"channel_not_found"}},
+	{codes.InvalidArgument, []string{
+		"invalid_email", "recipients_not_specified", "invalid_channel_type", "too_many_emails",
+		"url_in_message", "message_too_long",
+	}},
+	{codes.AlreadyExists, []string{"already_in_channel"}},
+	{codes.PermissionDenied, []string{
+		"restricted_action", "no_external_invite_permission", "not_owner",
+		"channel_is_limited_access", "accesslimited",
+	}},
+	{codes.Internal, []string{"invite_lookup_error", "invite_not_found"}},
+	// connection_limit_exceeded also matches the legacy_ prefixed and _pending
+	// suffixed variants.
+	{codes.FailedPrecondition, []string{
+		"not_in_channel", "not_paid", "not_allowed_for_grid_workspace",
+		"enterprise_is_restricted", "cannot_share_mandatory_channel", "connection_limit_exceeded",
+		"member_limit_exceeded", "inviter_email_not_verified", "channel_archived", "is_archived",
+		"cannot_share_cross_workspace_channel", "method_not_supported_for_channel_type",
+		"app_cannot_join_channel", "too_many_members", "not_workspace_member", "not_supported",
+		"team_added_to_org", "org_login_required",
+	}},
 }
 
 func MapSlackErrorToGRPCCode(slackError string) codes.Code {

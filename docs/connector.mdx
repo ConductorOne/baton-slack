@@ -54,6 +54,30 @@ Connector actions are custom capabilities that extend C1 automations with app-sp
 |-------------|-------------------|-------------|
 | enable_user | `user_id` (string, required) | Activate a Slack user account by setting active to true via SCIM API |
 | disable_user     | `user_id` (string, required) | Deactivate a Slack user account by setting active to false via SCIM API |
+| invite_external_user_to_channel | Resource type: `workspace`<br/>`channel_id` (string, required)<br/>`email` (string) or `user_id` (string): set exactly one<br/>`external_limited` (bool, optional, default `true`) | Send a Slack Connect invitation to one person outside your Slack organization, for a channel you choose. Returns `success`, `message`, `invite_id`, `channel_id`, and `is_legacy_shared_channel`. |
+
+#### Inviting external people with Slack Connect
+
+The `invite_external_user_to_channel` action is scoped to the **workspace** resource type, so choose the `workspace` resource type when you pick it in the **Perform connector action** step.
+
+Before you use it:
+
+- The workspace must be on a paid Slack plan.
+- Add the optional `conversations.connect:write` bot token scope to the Slack app (see **Step 1** under **Gather Slack credentials**), then reinstall the app.
+- The connector must use the app's bot token.
+- The workspace must allow inviting people outside your organization to channels (Slack setting **Manage permissions for inviting people to channels**). If it does not, the action fails with a permission error. If it allows only limited invitations, setting `external_limited` to `false` fails the same way.
+- The Slack app must be a member of the channel. If it is not, the action tries to join the channel once, which needs the `channels:join` scope. That works for a public channel. For a private channel, a channel member must add the app to the channel first.
+
+How it behaves:
+
+- Each call invites one person. Provide exactly one of `email` or `user_id`. A blank value is treated as not set, so an automation can map both arguments and fill only one.
+- Use `email` in most cases. Slack accepts `user_id` only for a person your app already knows, meaning a channel is already shared between your organization and theirs.
+- Sending the same invitation again sends the person a second invitation email. Slack does not report it as a duplicate, and C1 can repeat an invocation after a network error, so a person may get more than one email.
+- For a private channel the app is not in, Slack reports the channel as not found. Add the app to the channel and run the action again.
+- `external_limited` defaults to `true`: the person can post in the channel but cannot invite others to it.
+- The invited person must still accept the invitation in Slack. The action returns as soon as Slack sends the invitation and does not wait for it to be accepted.
+- If the person is already a member of the channel, the action succeeds with an empty `invite_id`.
+- Every other outcome, including an invalid argument, is reported as a failed action. When Slack rejects the invitation, the error includes Slack's error code.
 
 ## Gather Slack credentials 
 
@@ -92,6 +116,14 @@ Scroll down to the **Scopes** section of the page. In the **Bot Token Scopes** a
    - users.profile:read
    - users:read
    - users:read.email
+
+   **Optional:** to use the `invite_external_user_to_channel` connector action, also add:
+
+   - conversations.connect:write
+
+   <Tip>
+   Sync does not need the `conversations.connect:write` scope.
+   </Tip>
 </Step>
 <Step>
 **Business+ users only:** In the **User Token Scopes** area, add the following OAuth Scope:

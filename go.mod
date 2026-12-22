@@ -1,12 +1,10 @@
 module github.com/conductorone/baton-slack
 
-go 1.27.4
-
-toolchain go1.27.5
+go 1.27.5
 
 require (
-	github.com/conductorone/baton-sdk v0.51.0
-	github.com/conductorone/baton-slack-sdk v0.0.0
+	github.com/conductorone/baton-sdk v0.51.1
+	github.com/conductorone/baton-slack-sdk v0.1.0
 	github.com/ennyjfrick/ruleguard-logfatal v0.0.2
 	github.com/grpc-ecosystem/go-grpc-middleware v1.4.0
 	github.com/quasilyte/go-ruleguard/dsl v0.3.23
@@ -134,5 +132,3 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261110000943-09e21b237f2c // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 )
-
-replace github.com/conductorone/baton-slack-sdk => /home/kanon/work/baton-slack-sdk

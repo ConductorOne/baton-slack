@@ -42,7 +42,7 @@ func (c *Client) getUrl(path string, queryParameters map[string]any, useScim boo
 	if useScim {
 		base = c.baseScimUrl
 	}
-	output := base.JoinPath(path) //nolint:gosec // path is a package constant or comes from scimResourceURL, which rejects IDs with "/", "." or "..".
+	output := base.JoinPath(path)
 	output.RawQuery = toValues(queryParameters)
 	return output
 }
