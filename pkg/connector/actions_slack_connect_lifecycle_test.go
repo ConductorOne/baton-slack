@@ -1,0 +1,340 @@
+package connector
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/conductorone/baton-sdk/pkg/actions"
+	"github.com/conductorone/baton-slack/pkg/connector/client"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/types/known/structpb"
+)
+
+const (
+	methodApprove = "conversations.approveSharedInvite"
+	methodDecline = "conversations.declineSharedInvite"
+	methodList    = "conversations.listConnectInvites"
+	methodKick    = "conversations.kick"
+	methodInfo    = "conversations.info"
+
+	okResponse     = `{"ok": true}`
+	okKickResponse = `{"ok": true, "errors": {}}`
+)
+
+func assertSuccess(t *testing.T, result *structpb.Struct, err error, want map[string]string) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("action failed: %v", err)
+	}
+	if ok, _ := actions.GetBoolArg(result, successKey); !ok {
+		t.Errorf("success is not true: %v", result)
+	}
+	for key, value := range want {
+		if got, _ := actions.GetStringArg(result, key); !strings.Contains(got, value) {
+			t.Errorf("%s = %q, want it to contain %q", key, got, value)
+		}
+	}
+}
+
+func assertFailure(t *testing.T, result *structpb.Struct, err error, code codes.Code, message string) {
+	t.Helper()
+	assertCode(t, err, code)
+	if result != nil {
+		t.Errorf("result = %v, want nil on failure", result)
+	}
+	if !strings.Contains(err.Error(), message) {
+		t.Errorf("error = %q, want it to contain %q", err, message)
+	}
+}
+
+func TestInviteDecision_Request(t *testing.T) {
+	for _, action := range []struct {
+		method  string
+		handler func(*workspaceResourceType) actions.ActionHandler
+		message string
+	}{
+		{methodApprove, func(ws *workspaceResourceType) actions.ActionHandler { return ws.approveSlackConnectInvite }, "approved"},
+		{methodDecline, func(ws *workspaceResourceType) actions.ActionHandler { return ws.declineSlackConnectInvite }, "declined"},
+	} {
+		t.Run(action.method, func(t *testing.T) {
+			ws, fake := newFakeSlackWorkspace(t, map[string][]string{action.method: {okResponse, okResponse}})
+
+			result, _, err := action.handler(ws)(context.Background(), inviteArgs(t, map[string]any{
+				inviteIDKey: " I0123 ", targetTeamKey: " T0456 ",
+			}))
+			assertSuccess(t, result, err, map[string]string{inviteIDKey: "I0123", messageKey: action.message})
+			call := fake.call(0)
+			assertFormValue(t, call.form, "invite_id", "I0123")
+			assertFormValue(t, call.form, "target_team", "T0456")
+			if call.auth != "Bearer test-token" {
+				t.Errorf("Authorization = %q, want the bot token", call.auth)
+			}
+
+			result, _, err = action.handler(ws)(context.Background(), inviteArgs(t, map[string]any{
+				inviteIDKey: "I0123", targetTeamKey: " ",
+			}))
+			assertSuccess(t, result, err, nil)
+			assertNoFormValue(t, fake.call(1).form, "target_team")
+			assertMethods(t, fake, action.method, action.method)
+		})
+	}
+}
+
+// C1 can send the same invocation again after a transport error, so a repeat
+// must succeed. Codes that do not prove the work is done must fail.
+func TestInviteDecision_SlackErrors(t *testing.T) {
+	approve := func(ws *workspaceResourceType) actions.ActionHandler { return ws.approveSlackConnectInvite }
+	decline := func(ws *workspaceResourceType) actions.ActionHandler { return ws.declineSlackConnectInvite }
+	tests := []struct {
+		name      string
+		method    string
+		handler   func(*workspaceResourceType) actions.ActionHandler
+		slackCode string
+		wantCode  codes.Code // codes.OK means the action succeeds.
+		message   string
+	}{
+		{"approve twice", methodApprove, approve, "already_approved", codes.OK, "already approved"},
+		{"approve no longer valid", methodApprove, approve, "invalid_action", codes.FailedPrecondition, "can no longer be approved"},
+		{"approve inactive", methodApprove, approve, "approval_inactive", codes.FailedPrecondition, "can no longer be approved"},
+		{"approve unknown ID", methodApprove, approve, "invite_not_found", codes.NotFound, "Check the invite ID"},
+		{"approve not accepted yet", methodApprove, approve, "approval_not_found", codes.NotFound, "may not have accepted"},
+		{"approve needs target team", methodApprove, approve, "missing_target_team", codes.InvalidArgument, "target_team"},
+		{"approve missing scope", methodApprove, approve, "missing_scope", codes.PermissionDenied, "conversations.connect:manage"},
+		{"decline twice", methodDecline, decline, "approval_inactive", codes.OK, "no longer active"},
+		{"decline revoked", methodDecline, decline, "inactive_invite", codes.OK, "no longer active"},
+		{"decline unknown ID", methodDecline, decline, "invite_not_found", codes.NotFound, "Check the invite ID"},
+		{"decline not accepted yet", methodDecline, decline, "approval_not_found", codes.NotFound, "may not have accepted"},
+		{"decline missing scope", methodDecline, decline, "missing_scope", codes.PermissionDenied, "conversations.connect:manage"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ws, fake := newFakeSlackWorkspace(t, map[string][]string{tc.method: {slackError(tc.slackCode)}})
+			result, _, err := tc.handler(ws)(context.Background(), inviteArgs(t, map[string]any{inviteIDKey: "I0123"}))
+			if tc.wantCode == codes.OK {
+				assertSuccess(t, result, err, map[string]string{inviteIDKey: "I0123", messageKey: tc.message})
+			} else {
+				assertFailure(t, result, err, tc.wantCode, tc.message)
+				if !strings.Contains(err.Error(), tc.slackCode) {
+					t.Errorf("error = %q, want it to carry the Slack code %q", err, tc.slackCode)
+				}
+			}
+			assertMethods(t, fake, tc.method)
+		})
+	}
+}
+
+func TestSlackConnectActions_InvalidArgumentsMakeNoCall(t *testing.T) {
+	ws, fake := newFakeSlackWorkspace(t, map[string][]string{})
+	tests := []struct {
+		name    string
+		handler actions.ActionHandler
+		args    map[string]any
+	}{
+		{"approve without invite_id", ws.approveSlackConnectInvite, map[string]any{}},
+		{"approve with blank invite_id", ws.approveSlackConnectInvite, map[string]any{inviteIDKey: " "}},
+		{"decline without invite_id", ws.declineSlackConnectInvite, map[string]any{targetTeamKey: "T0456"}},
+		{"remove without channel_id", ws.removeUserFromChannel, map[string]any{userIDKey: "U0456"}},
+		{"remove without user_id", ws.removeUserFromChannel, map[string]any{channelIDKey: "C0123"}},
+		{"remove two people", ws.removeUserFromChannel, map[string]any{channelIDKey: "C0123", userIDKey: "U0456,U0789"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			result, _, err := tc.handler(context.Background(), inviteArgs(t, tc.args))
+			assertFailure(t, result, err, codes.InvalidArgument, "")
+		})
+	}
+	assertMethods(t, fake)
+}
+
+func TestSlackConnectActions_NilClients(t *testing.T) {
+	ws := workspaceBuilder(nil, nil, nil, false)
+	args := inviteArgs(t, map[string]any{inviteIDKey: "I0123", channelIDKey: "C0123", userIDKey: "U0456"})
+	for _, handler := range []actions.ActionHandler{
+		ws.approveSlackConnectInvite, ws.declineSlackConnectInvite, ws.listSlackConnectInvites, ws.removeUserFromChannel,
+	} {
+		_, _, err := handler(context.Background(), args)
+		assertCode(t, err, codes.Internal)
+	}
+}
+
+// Shaped like the example in Slack's conversations.listConnectInvites
+// reference, trimmed to the fields around the ones the connector reads.
+const listPageOne = `{"ok": true, "invites": [{
+	"direction": "outgoing", "status": "sent", "date_last_updated": 1622591318, "invite_type": "channel",
+	"invite": {"id": "I0001", "date_created": 1622591287, "date_invalid": 1623800887,
+		"inviting_team": {"id": "T0001", "name": "acme"}, "inviting_user": {"id": "U0001"},
+		"recipient_email": "person@example.com", "link": "https://example.com/invite"},
+	"channel": {"id": "C0001", "is_private": false, "is_im": false, "name": "shared"},
+	"acceptances": [{"approval_status": "pending_approval", "date_accepted": 1622591318,
+		"accepting_team": {"id": "T0002", "name": "partner"}, "reviews": []}]
+}], "response_metadata": {"next_cursor": "cursor-2"}}`
+
+// No recipient, no acceptances and no response_metadata.
+const listPageTwo = `{"ok": true, "invites": [{
+	"direction": "incoming", "status": "sent", "invite": {"id": "I0002"}, "channel": {"id": "C0002"}
+}]}`
+
+func TestListSlackConnectInvites_MergesPages(t *testing.T) {
+	ws, fake := newFakeSlackWorkspace(t, map[string][]string{methodList: {listPageOne, listPageTwo}})
+
+	result, _, err := ws.listSlackConnectInvites(context.Background(), nil)
+	assertSuccess(t, result, err, map[string]string{messageKey: "2 pending"})
+	assertMethods(t, fake, methodList, methodList)
+	assertFormValue(t, fake.call(0).form, "count", "500")
+	assertNoFormValue(t, fake.call(0).form, "cursor")
+	assertFormValue(t, fake.call(1).form, "cursor", "cursor-2")
+
+	ids, _ := actions.GetStringSliceArg(result, inviteIDsKey)
+	if !slices.Equal(ids, []string{"I0001", "I0002"}) {
+		t.Errorf("invite_ids = %v", ids)
+	}
+	if count, _ := actions.GetIntArg(result, countKey); count != 2 {
+		t.Errorf("count = %d, want 2", count)
+	}
+
+	raw, _ := actions.GetStringArg(result, invitesJSONKey)
+	var invites []pendingInvite
+	if err := json.Unmarshal([]byte(raw), &invites); err != nil {
+		t.Fatalf("invites_json: %v", err)
+	}
+	if len(invites) != 2 || invites[0].InviteID != ids[0] || invites[1].InviteID != ids[1] {
+		t.Fatalf("invites_json %s does not match invite_ids %v", raw, ids)
+	}
+	first := invites[0]
+	if first.ChannelID != "C0001" || first.Direction != "outgoing" || first.Status != "sent" ||
+		first.RecipientEmail != "person@example.com" || first.InvitingTeamID != "T0001" ||
+		!slices.Equal(first.Acceptances, []inviteAcceptance{{AcceptingTeamID: "T0002", ApprovalStatus: "pending_approval"}}) {
+		t.Errorf("first invite = %+v", first)
+	}
+}
+
+func TestListSlackConnectInvites_Empty(t *testing.T) {
+	ws, _ := newFakeSlackWorkspace(t, map[string][]string{methodList: {`{"ok": true, "invites": []}`}})
+	result, _, err := ws.listSlackConnectInvites(context.Background(), nil)
+	assertSuccess(t, result, err, map[string]string{invitesJSONKey: "[]"})
+	if count, ok := actions.GetIntArg(result, countKey); !ok || count != 0 {
+		t.Errorf("count = %d (present %v), want 0", count, ok)
+	}
+	if ids, ok := actions.GetStringSliceArg(result, inviteIDsKey); !ok || len(ids) != 0 {
+		t.Errorf("invite_ids = %v (present %v), want an empty list", ids, ok)
+	}
+}
+
+// A failure after the first page must not return the first page as the full list.
+func TestListSlackConnectInvites_Failures(t *testing.T) {
+	tests := []struct {
+		name      string
+		responses []string
+		code      codes.Code
+		message   string
+	}{
+		{"missing scope", []string{slackError("missing_scope")}, codes.PermissionDenied, "conversations.connect:manage"},
+		{"second page rate limited", []string{listPageOne, rateLimitedResponse}, codes.Unavailable, "listing Slack Connect invitations failed"},
+		{"cursor does not advance", []string{listPageOne, strings.Replace(listPageOne, "I0001", "I0003", 1)}, codes.Internal, "same page"},
+		{"invite without an ID", []string{`{"ok": true, "invites": [{"direction": "outgoing"}]}`}, codes.Internal, "without an ID"},
+		{"no ok and no error", []string{`{}`}, codes.Internal, "neither ok nor an error"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ws, _ := newFakeSlackWorkspace(t, map[string][]string{methodList: tc.responses})
+			result, annos, err := ws.listSlackConnectInvites(context.Background(), nil)
+			assertFailure(t, result, err, tc.code, tc.message)
+			if tc.code == codes.Unavailable && !client.IsRateLimited(&annos) {
+				t.Error("want a rate limit annotation")
+			}
+		})
+	}
+}
+
+func TestRemoveUserFromChannel(t *testing.T) {
+	const (
+		appInChannel    = `{"ok": true, "channel": {"id": "C0123", "is_member": true}}`
+		appNotInChannel = `{"ok": true, "channel": {"id": "C0123", "is_member": false}}`
+	)
+	tests := []struct {
+		name      string
+		responses map[string][]string
+		calls     []string
+		code      codes.Code // codes.OK means the action succeeds.
+		message   string
+	}{
+		{"removed", map[string][]string{methodKick: {okKickResponse}}, []string{methodKick}, codes.OK, "was removed"},
+		{
+			"person not in the channel",
+			map[string][]string{methodKick: {slackError("not_in_channel")}, methodInfo: {appInChannel}},
+			[]string{methodKick, methodInfo}, codes.OK, "Nothing was changed",
+		},
+		{
+			"app not in the channel",
+			map[string][]string{methodKick: {slackError("not_in_channel")}, methodInfo: {appNotInChannel}},
+			[]string{methodKick, methodInfo}, codes.FailedPrecondition, "Add the app to the channel",
+		},
+		{
+			"app membership unknown",
+			map[string][]string{methodKick: {slackError("not_in_channel")}, methodInfo: {slackError("missing_scope")}},
+			[]string{methodKick, methodInfo}, codes.PermissionDenied, "checking whether the Slack app is a member failed",
+		},
+		{"channel not found", map[string][]string{methodKick: {slackError("channel_not_found")}}, []string{methodKick}, codes.NotFound, "add the Slack app to it first"},
+		{"app itself", map[string][]string{methodKick: {slackError("cant_kick_self")}}, []string{methodKick}, codes.FailedPrecondition, "cannot remove itself"},
+		{"general", map[string][]string{methodKick: {slackError("cant_kick_from_general")}}, []string{methodKick}, codes.FailedPrecondition, "general channel"},
+		{"restricted", map[string][]string{methodKick: {slackError("restricted_action")}}, []string{methodKick}, codes.PermissionDenied, "Slack admin"},
+		{"not supported", map[string][]string{methodKick: {slackError("not_supported")}}, []string{methodKick}, codes.FailedPrecondition, "another organization"},
+		{"missing scope", map[string][]string{methodKick: {slackError("missing_scope")}}, []string{methodKick}, codes.PermissionDenied, "channels:manage"},
+		{
+			"Slack message quotes the user ID",
+			map[string][]string{methodKick: {`{"ok": false, "error": "user_not_found", "response_metadata": {"messages": ["[ERROR] no user U0456"]}}`}},
+			[]string{methodKick}, codes.NotFound, "could not find that user ID",
+		},
+		{"rate limited", map[string][]string{methodKick: {rateLimitedResponse}}, []string{methodKick}, codes.Unavailable, "removing a person"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ws, fake := newFakeSlackWorkspace(t, tc.responses)
+			result, _, err := ws.removeUserFromChannel(context.Background(), inviteArgs(t, map[string]any{
+				channelIDKey: " C0123 ", userIDKey: " U0456 ",
+			}))
+			if tc.code == codes.OK {
+				assertSuccess(t, result, err, map[string]string{channelIDKey: "C0123", userIDKey: "U0456", messageKey: tc.message})
+			} else {
+				assertFailure(t, result, err, tc.code, tc.message)
+				if strings.Contains(err.Error(), "U0456") {
+					t.Errorf("error %q contains the user ID", err)
+				}
+			}
+			assertMethods(t, fake, tc.calls...)
+			form := fake.call(0).form
+			assertFormValue(t, form, "channel", "C0123")
+			assertFormValue(t, form, "user", "U0456")
+			assertFormValue(t, form, "token", "test-token")
+		})
+	}
+}
+
+// The new actions must work on a plan with no Business+ token, and must use the
+// base URL override.
+func TestNewSlack_SlackConnectWithoutBusinessPlus(t *testing.T) {
+	fake := &fakeSlack{t: t, responses: map[string][]string{"api/" + methodApprove: {okResponse}}}
+	server := httptest.NewServer(fake)
+	t.Cleanup(server.Close)
+
+	s, err := NewSlack(context.Background(), "bot-token", "", false, server.URL+"/api/")
+	if err != nil {
+		t.Fatalf("NewSlack: %v", err)
+	}
+	for _, syncer := range s.ResourceSyncers(context.Background()) {
+		ws, ok := syncer.(*workspaceResourceType)
+		if !ok {
+			continue
+		}
+		result, _, err := ws.approveSlackConnectInvite(context.Background(), inviteArgs(t, map[string]any{inviteIDKey: "I0123"}))
+		assertSuccess(t, result, err, nil)
+	}
+	assertMethods(t, fake, "api/"+methodApprove)
+	if got := fake.call(0).auth; got != "Bearer bot-token" {
+		t.Errorf("Authorization = %q, want the bot token", got)
+	}
+}

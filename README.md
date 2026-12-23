@@ -19,6 +19,8 @@ Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more the p
   - users:read
   - users:read.email
   - conversations.connect:write (optional: only for the `invite_external_user_to_channel` action, which sends Slack Connect invitations; needs a paid Slack plan)
+  - conversations.connect:manage (optional: only for the actions that approve, decline and list Slack Connect invitations; needs a paid Slack plan)
+  - channels:manage and groups:write (optional: only for the `remove_user_from_channel` action, for public and private channels)
 3. Install the app to your workspace.
 4. Use Bot User OAuth Token as token in `baton-slack`.
 
@@ -45,6 +47,12 @@ For provisioning you will need this scope.
   - The workspace setting "Manage permissions for inviting people to channels" must allow the invitation (only limited invitations allowed means `external_limited` must stay `true`)
   - The app to be a member of the channel. The action joins a public channel by itself; a channel member must add the app to a private channel
   - Arguments: `channel_id`, exactly one of `email` or `user_id`, and optionally `external_limited` (default `true`). One person per call; the person must still accept the invitation. Prefer `email`: Slack accepts `user_id` only for someone your app already shares a channel with
+
+7. **Other Slack Connect actions**, also on the `workspace` resource type:
+  - `approve_slack_connect_invite` and `decline_slack_connect_invite` take `invite_id` and an optional `target_team`. Approval works only after the invited person accepts
+  - `list_slack_connect_invites` takes no arguments. Slack allows about one call per minute
+  - `remove_user_from_channel` takes `channel_id` and `user_id`, and the app must be in the channel. Slack does not document whether it works for people from another organization
+  - A sent invitation that nobody has accepted cannot be canceled; it stays open until it expires
 
 To work with Business+ APIs use User OAuth Token passed as
 `--business-plus-token` along with the Bot User OAuth Token passed via `--token` flag.

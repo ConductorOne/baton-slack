@@ -172,3 +172,26 @@ type ScimOperate struct {
 type UserID struct {
 	Value string `json:"value"`
 }
+
+// ConnectInvite is a pending Slack Connect channel invite, sent or received.
+type ConnectInvite struct {
+	Direction string `json:"direction"`
+	Status    string `json:"status"`
+	Invite    struct {
+		ID              string `json:"id"`
+		RecipientEmail  string `json:"recipient_email"`
+		RecipientUserID string `json:"recipient_user_id"`
+		InvitingTeam    struct {
+			ID string `json:"id"`
+		} `json:"inviting_team"`
+	} `json:"invite"`
+	Channel struct {
+		ID string `json:"id"`
+	} `json:"channel"`
+	Acceptances []struct {
+		ApprovalStatus string `json:"approval_status"`
+		AcceptingTeam  struct {
+			ID string `json:"id"`
+		} `json:"accepting_team"`
+	} `json:"acceptances"`
+}

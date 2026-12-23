@@ -56,6 +56,10 @@ Connector actions are custom capabilities that extend C1 automations with app-sp
 | enable_user | `user_id` (string, required) | Activate a Slack user account by setting active to true via SCIM API |
 | disable_user     | `user_id` (string, required) | Deactivate a Slack user account by setting active to false via SCIM API |
 | invite_external_user_to_channel | Resource type: `workspace`<br/>`channel_id` (string, required)<br/>`email` (string) or `user_id` (string): set exactly one<br/>`external_limited` (bool, optional, default `true`) | Send a Slack Connect invitation to one person outside your Slack organization, for a channel you choose. Returns `success`, `message`, `invite_id`, `channel_id`, and `is_legacy_shared_channel`. |
+| approve_slack_connect_invite | Resource type: `workspace`<br/>`invite_id` (string, required)<br/>`target_team` (string, optional) | Approve a Slack Connect invitation that the invited person has accepted. Returns `success`, `message`, and `invite_id`. |
+| decline_slack_connect_invite | Resource type: `workspace`<br/>`invite_id` (string, required)<br/>`target_team` (string, optional) | Decline a Slack Connect invitation that is waiting for approval. Returns `success`, `message`, and `invite_id`. |
+| list_slack_connect_invites | Resource type: `workspace`<br/>No other fields | List the pending Slack Connect channel invitations, sent and received. Returns `success`, `message`, `invite_ids`, `count`, and `invites_json`. |
+| remove_user_from_channel | Resource type: `workspace`<br/>`channel_id` (string, required)<br/>`user_id` (string, required) | Remove one person from a Slack channel. Returns `success`, `message`, `channel_id`, and `user_id`. |
 
 #### Inviting external people with Slack Connect
 
@@ -79,6 +83,47 @@ How it behaves:
 - The invited person must still accept the invitation in Slack. The action returns as soon as Slack sends the invitation and does not wait for it to be accepted.
 - If the person is already a member of the channel, the action succeeds with an empty `invite_id`.
 - Every other outcome, including an invalid argument, is reported as a failed action. When Slack rejects the invitation, the error includes Slack's error code.
+
+#### Managing Slack Connect invitations
+
+The `approve_slack_connect_invite`, `decline_slack_connect_invite`, and `list_slack_connect_invites` actions are also scoped to the **workspace** resource type.
+
+Before you use them:
+
+- The workspace must be on a paid Slack plan.
+- Add the optional `conversations.connect:manage` bot token scope to the Slack app, then reinstall the app.
+- The Slack app must be installed by someone who may approve Slack Connect channels in your organization.
+
+How they behave:
+
+- An invitation can be approved only after the invited person accepts it.
+- `invite_id` comes from the invite action or the list action. Set `target_team`, the ID of the other workspace or organization, when Slack asks for it.
+- Approving an invitation that is already approved succeeds. So does declining one that was already declined, has expired, or was revoked. An unknown invite ID fails.
+- `invites_json` is a JSON array with one object per invitation, including the invite ID, channel ID, direction, status, and recipient. It can contain the recipient's email address.
+- The list does not include invitations to direct messages. Slack allows about one list request per minute, so do not run the action often.
+
+<Note>
+**An invitation that nobody has accepted cannot be canceled.** Slack offers no way for an app to do this. The invitation stays open until it expires.
+</Note>
+
+#### Removing a person from a channel
+
+The `remove_user_from_channel` action is scoped to the **workspace** resource type.
+
+Before you use it:
+
+- Add the optional `channels:manage` (public channels) and `groups:write` (private channels) bot token scopes to the Slack app, then reinstall the app.
+- The Slack app must be a member of the channel.
+
+How it behaves:
+
+- Removing someone who is not in the channel succeeds. If the Slack app is not in the channel, the action fails, because nobody was removed.
+- Slack does not allow removing people from the workspace's general channel, and a workspace setting can limit who may remove people from channels.
+- It does not cancel a pending Slack Connect invitation.
+
+<Warning>
+**Check the channel after removing someone from another organization.** Slack does not document whether an app can remove external Slack Connect members. If Slack refuses, the action fails, and you must remove the person or disconnect their organization in Slack.
+</Warning>
 
 ## Gather Slack credentials 
 
@@ -122,8 +167,17 @@ Scroll down to the **Scopes** section of the page. In the **Bot Token Scopes** a
 
    - conversations.connect:write
 
+   **Optional:** to use the `approve_slack_connect_invite`, `decline_slack_connect_invite`, and `list_slack_connect_invites` connector actions, also add:
+
+   - conversations.connect:manage
+
+   **Optional:** to use the `remove_user_from_channel` connector action, also add:
+
+   - channels:manage
+   - groups:write
+
    <Tip>
-   Sync does not need the `conversations.connect:write` scope.
+   Sync does not need any of these optional scopes.
    </Tip>
 </Step>
 <Step>

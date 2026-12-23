@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -23,9 +24,15 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-// ActionInviteExternalUserToChannel sends a Slack Connect invitation. It is
-// registered on the workspace resource type, not as a global action.
-const ActionInviteExternalUserToChannel = "invite_external_user_to_channel"
+// The Slack Connect actions are registered on the workspace resource type, not
+// as global actions.
+const (
+	ActionInviteExternalUserToChannel = "invite_external_user_to_channel"
+	ActionApproveSlackConnectInvite   = "approve_slack_connect_invite"
+	ActionDeclineSlackConnectInvite   = "decline_slack_connect_invite"
+	ActionListSlackConnectInvites     = "list_slack_connect_invites"
+	ActionRemoveUserFromChannel       = "remove_user_from_channel"
+)
 
 const (
 	channelIDKey             = "channel_id"
@@ -33,9 +40,19 @@ const (
 	externalLimitedKey       = "external_limited"
 	inviteIDKey              = "invite_id"
 	isLegacySharedChannelKey = "is_legacy_shared_channel"
+	targetTeamKey            = "target_team"
+	inviteIDsKey             = "invite_ids"
+	countKey                 = "count"
+	invitesJSONKey           = "invites_json"
 
 	slackErrNotInChannel     = "not_in_channel"
 	slackErrAlreadyInChannel = "already_in_channel"
+	slackErrAlreadyApproved  = "already_approved"
+	slackErrApprovalInactive = "approval_inactive"
+	slackErrInactiveInvite   = "inactive_invite"
+	slackErrMissingScope     = "missing_scope"
+	slackErrRestrictedAction = "restricted_action"
+	slackErrChannelNotFound  = "channel_not_found"
 )
 
 var _ connectorbuilder.ResourceActionProvider = (*workspaceResourceType)(nil)
@@ -134,12 +151,194 @@ var inviteExternalUserToChannelSchema = &v2.BatonActionSchema{
 	},
 }
 
+var approveSlackConnectInviteSchema = &v2.BatonActionSchema{
+	Name:        ActionApproveSlackConnectInvite,
+	DisplayName: "Approve Slack Connect Invite",
+	Description: "Approve a Slack Connect invitation that the invited person has already accepted, so the channel becomes shared. " +
+		"An invitation that nobody has accepted yet cannot be approved. " +
+		"Approving one that your organization already approved succeeds. " +
+		"Requirements: a paid Slack plan; the bot token has the conversations.connect:manage scope; " +
+		"and the Slack app was installed by someone who may approve Slack Connect channels.",
+	Arguments:   inviteDecisionArguments("approve"),
+	ReturnTypes: inviteDecisionReturnTypes("True when the invitation is approved, now or earlier."),
+	ActionType:  []v2.ActionType{v2.ActionType_ACTION_TYPE_DYNAMIC},
+}
+
+var declineSlackConnectInviteSchema = &v2.BatonActionSchema{
+	Name:        ActionDeclineSlackConnectInvite,
+	DisplayName: "Decline Slack Connect Invite",
+	Description: "Decline a Slack Connect invitation that is waiting for approval. " +
+		"Slack has no way to cancel an invitation you sent that nobody has accepted yet; it stays open until it expires. " +
+		"Declining one that was already declined, has expired or was revoked succeeds. " +
+		"Requirements: a paid Slack plan; the bot token has the conversations.connect:manage scope; " +
+		"and the Slack app was installed by someone who may manage Slack Connect invitations.",
+	Arguments:   inviteDecisionArguments("decline"),
+	ReturnTypes: inviteDecisionReturnTypes("True when the invitation is declined or no longer active."),
+	ActionType:  []v2.ActionType{v2.ActionType_ACTION_TYPE_DYNAMIC},
+}
+
+func inviteDecisionArguments(verb string) []*config_sdk.Field {
+	return []*config_sdk.Field{
+		{
+			Name:        inviteIDKey,
+			DisplayName: "Invite ID",
+			Description: fmt.Sprintf("ID of the Slack Connect invitation to %s, for example I0123456789. "+
+				"The invite action returns it, and so does the list action.", verb),
+			Placeholder: "I0123456789",
+			IsRequired:  true,
+			Field:       &config_sdk.Field_StringField{},
+		},
+		{
+			Name:        targetTeamKey,
+			DisplayName: "Target team",
+			Description: "Slack workspace or organization ID of the other party in the invitation, for example T0123456789. " +
+				"Set it when Slack asks for it. A blank value is treated as not set.",
+			Placeholder: "T0123456789",
+			Field:       &config_sdk.Field_StringField{},
+		},
+	}
+}
+
+func inviteDecisionReturnTypes(successDescription string) []*config_sdk.Field {
+	return []*config_sdk.Field{
+		{
+			Name:        successKey,
+			DisplayName: "Success",
+			Description: successDescription,
+			Field:       &config_sdk.Field_BoolField{},
+		},
+		{
+			Name:        messageKey,
+			DisplayName: "Message",
+			Description: "What happened, in a sentence.",
+			Field:       &config_sdk.Field_StringField{},
+		},
+		{
+			Name:        inviteIDKey,
+			DisplayName: "Invite ID",
+			Description: "ID of the Slack Connect invitation.",
+			Field:       &config_sdk.Field_StringField{},
+		},
+	}
+}
+
+var listSlackConnectInvitesSchema = &v2.BatonActionSchema{
+	Name:        ActionListSlackConnectInvites,
+	DisplayName: "List Slack Connect Invites",
+	Description: "List the Slack Connect channel invitations, sent and received, that are not yet approved or declined by everyone. " +
+		"Invitations to direct messages are not included. " +
+		"Slack allows about one call per minute, so do not run this action often. " +
+		"Requirements: the bot token has the conversations.connect:manage scope.",
+	ReturnTypes: []*config_sdk.Field{
+		{
+			Name:        successKey,
+			DisplayName: "Success",
+			Description: "True when the full list was read.",
+			Field:       &config_sdk.Field_BoolField{},
+		},
+		{
+			Name:        messageKey,
+			DisplayName: "Message",
+			Description: "What happened, in a sentence.",
+			Field:       &config_sdk.Field_StringField{},
+		},
+		{
+			Name:        inviteIDsKey,
+			DisplayName: "Invite IDs",
+			Description: "IDs of the pending invitations.",
+			Field:       &config_sdk.Field_StringSliceField{},
+		},
+		{
+			Name:        countKey,
+			DisplayName: "Count",
+			Description: "Number of pending invitations.",
+			Field:       &config_sdk.Field_IntField{},
+		},
+		{
+			Name:        invitesJSONKey,
+			DisplayName: "Invites (JSON)",
+			Description: "JSON array with one object per invitation, in the same order as Invite IDs: invite_id, channel_id, " +
+				"direction, status, recipient_email, recipient_user_id, inviting_team_id, " +
+				"and acceptances (accepting_team_id and approval_status).",
+			Field: &config_sdk.Field_StringField{},
+		},
+	},
+	ActionType: []v2.ActionType{v2.ActionType_ACTION_TYPE_DYNAMIC},
+}
+
+var removeUserFromChannelSchema = &v2.BatonActionSchema{
+	Name:        ActionRemoveUserFromChannel,
+	DisplayName: "Remove User from Channel",
+	Description: "Remove one person from a Slack channel. Removing someone who is not in the channel succeeds. " +
+		"It covers people who are already in the channel; it does not cancel a pending Slack Connect invitation. " +
+		"Slack does not document whether this works for people outside your organization, so check the channel afterwards. " +
+		"Requirements: the bot token has the channels:manage scope for public channels and groups:write for private ones, " +
+		"and the Slack app is a member of the channel.",
+	Arguments: []*config_sdk.Field{
+		{
+			Name:        channelIDKey,
+			DisplayName: "Channel ID",
+			Description: "ID of the Slack channel to remove the person from, for example C0123456789. " +
+				"In Slack, the ID is at the bottom of the channel details.",
+			Placeholder: "C0123456789",
+			IsRequired:  true,
+			Field:       &config_sdk.Field_StringField{},
+		},
+		{
+			Name:        userIDKey,
+			DisplayName: "Slack User ID",
+			Description: "Slack user ID of the person to remove, for example U0123456789.",
+			Placeholder: "U0123456789",
+			IsRequired:  true,
+			Field:       &config_sdk.Field_StringField{},
+		},
+	},
+	ReturnTypes: []*config_sdk.Field{
+		{
+			Name:        successKey,
+			DisplayName: "Success",
+			Description: "True when Slack removed the person, or they were not in the channel.",
+			Field:       &config_sdk.Field_BoolField{},
+		},
+		{
+			Name:        messageKey,
+			DisplayName: "Message",
+			Description: "What happened, in a sentence.",
+			Field:       &config_sdk.Field_StringField{},
+		},
+		{
+			Name:        channelIDKey,
+			DisplayName: "Channel ID",
+			Description: "ID of the channel.",
+			Field:       &config_sdk.Field_StringField{},
+		},
+		{
+			Name:        userIDKey,
+			DisplayName: "Slack User ID",
+			Description: "Slack user ID of the person.",
+			Field:       &config_sdk.Field_StringField{},
+		},
+	},
+	ActionType: []v2.ActionType{v2.ActionType_ACTION_TYPE_DYNAMIC},
+}
+
 // ResourceActions registers the workspace-scoped actions. It runs when the
-// connector is built for metadata generation too, with a nil Slack client, so
-// it must not touch o.client; only the handlers may.
+// connector is built for metadata generation too, with nil Slack clients, so
+// it must not touch them; only the handlers may.
 func (o *workspaceResourceType) ResourceActions(ctx context.Context, registry actions.ActionRegistry) error {
-	if err := registry.Register(ctx, inviteExternalUserToChannelSchema, o.inviteExternalUserToChannel); err != nil {
-		return fmt.Errorf("baton-slack: register %s action: %w", ActionInviteExternalUserToChannel, err)
+	for _, action := range []struct {
+		schema  *v2.BatonActionSchema
+		handler actions.ActionHandler
+	}{
+		{inviteExternalUserToChannelSchema, o.inviteExternalUserToChannel},
+		{approveSlackConnectInviteSchema, o.approveSlackConnectInvite},
+		{declineSlackConnectInviteSchema, o.declineSlackConnectInvite},
+		{listSlackConnectInvitesSchema, o.listSlackConnectInvites},
+		{removeUserFromChannelSchema, o.removeUserFromChannel},
+	} {
+		if err := registry.Register(ctx, action.schema, action.handler); err != nil {
+			return fmt.Errorf("baton-slack: register %s action: %w", action.schema.GetName(), err)
+		}
 	}
 	return nil
 }
@@ -336,7 +535,7 @@ func (o *workspaceResourceType) inviteExternalUserToChannel(
 
 // withoutResponseMessages drops the response_metadata of a Slack ok:false
 // error, which WrapError would add to the message. Slack's messages can quote
-// request values, and the invite request carries the invitee's email address.
+// request values, such as the invitee's email address or a user ID.
 func withoutResponseMessages(err error) error {
 	var se slack.SlackErrorResponse
 	if errors.As(err, &se) {
@@ -350,7 +549,7 @@ func withoutResponseMessages(err error) error {
 // (rate limits, missing channels:join, archived channel) keep their own code.
 func joinFailureError(joinErr error, channelID string, annos *annotations.Annotations) error {
 	switch slackErrorCode(joinErr) {
-	case "method_not_supported_for_channel_type", "app_cannot_join_channel", "channel_is_limited_access", "channel_not_found":
+	case "method_not_supported_for_channel_type", "app_cannot_join_channel", "channel_is_limited_access", slackErrChannelNotFound:
 		msg := fmt.Sprintf(
 			"baton-slack: the Slack app is not a member of channel %s and could not join it. "+
 				"For a private channel, a channel member must add the app to the channel first",
@@ -369,17 +568,17 @@ func inviteFailureMessage(slackCode string, channelID string) string {
 	prefix := fmt.Sprintf("baton-slack: sending a Slack Connect invitation for channel %s failed", channelID)
 	var fix string
 	switch slackCode {
-	case "missing_scope":
+	case slackErrMissingScope:
 		fix = "the bot token is missing the conversations.connect:write scope. Add it to the Slack app and reinstall the app"
 	case "not_allowed_token_type":
 		fix = "conversations.inviteShared needs a bot token. Configure the connector with the Slack app's bot token"
-	case "restricted_action", "no_external_invite_permission":
+	case slackErrRestrictedAction, "no_external_invite_permission":
 		fix = "the workspace does not allow this app to send this kind of Slack Connect invitation. " +
 			"A Slack admin controls it with the workspace setting Manage permissions for inviting people to channels; " +
 			"if only limited invitations are allowed, external_limited must stay true"
 	case "not_paid":
 		fix = "Slack Connect needs a paid Slack plan"
-	case "channel_not_found":
+	case slackErrChannelNotFound:
 		fix = "Slack could not find the channel. Check the channel ID. " +
 			"For a private channel, a channel member must add the Slack app to it first, because the app cannot see private channels it is not in"
 	case "user_not_found":
@@ -400,4 +599,288 @@ func inviteFailureMessage(slackCode string, channelID string) string {
 		return prefix
 	}
 	return prefix + ": " + fix
+}
+
+func addRateLimit(annos *annotations.Annotations, ratelimitData *v2.RateLimitDescription) {
+	if ratelimitData != nil {
+		annos.WithRateLimiting(ratelimitData)
+	}
+}
+
+func errClientNotInitialized() error {
+	return status.Error(codes.Internal, "baton-slack: Slack client is not initialized")
+}
+
+// approveSlackConnectInvite approves an accepted invitation. Only
+// already_approved counts as a repeat: invalid_action also covers invitations
+// that can no longer be approved for other reasons.
+func (o *workspaceResourceType) approveSlackConnectInvite(
+	ctx context.Context,
+	args *structpb.Struct,
+) (*structpb.Struct, annotations.Annotations, error) {
+	inviteID := trimmedStringArg(args, inviteIDKey)
+	if inviteID == "" {
+		return nil, nil, invalidArgument("invite_id is required")
+	}
+	if o.botClient == nil {
+		return nil, nil, errClientNotInitialized()
+	}
+
+	var annos annotations.Annotations
+	message := fmt.Sprintf("Slack Connect invitation %s approved.", inviteID)
+	ratelimitData, err := o.botClient.ApproveSharedInvite(ctx, inviteID, trimmedStringArg(args, targetTeamKey))
+	addRateLimit(&annos, ratelimitData)
+	switch {
+	case slackErrorCode(err) == slackErrAlreadyApproved:
+		message = fmt.Sprintf("Slack Connect invitation %s was already approved.", inviteID)
+	case err != nil:
+		wrapped := client.WrapError(err, manageInvitesFailureMessage(
+			fmt.Sprintf("approving Slack Connect invitation %s", inviteID), slackErrorCode(err)), &annos)
+		return nil, annos, wrapped
+	}
+
+	ctxzap.Extract(ctx).Info("approved Slack Connect invitation", zap.String(inviteIDKey, inviteID))
+	return inviteDecisionResult(inviteID, message), annos, nil
+}
+
+// declineSlackConnectInvite declines an invitation. approval_inactive and
+// inactive_invite mean the invitation exists but was declined, expired or
+// revoked, which is what declining is for. Unknown IDs get other codes and fail.
+func (o *workspaceResourceType) declineSlackConnectInvite(
+	ctx context.Context,
+	args *structpb.Struct,
+) (*structpb.Struct, annotations.Annotations, error) {
+	inviteID := trimmedStringArg(args, inviteIDKey)
+	if inviteID == "" {
+		return nil, nil, invalidArgument("invite_id is required")
+	}
+	if o.botClient == nil {
+		return nil, nil, errClientNotInitialized()
+	}
+
+	var annos annotations.Annotations
+	message := fmt.Sprintf("Slack Connect invitation %s declined.", inviteID)
+	ratelimitData, err := o.botClient.DeclineSharedInvite(ctx, inviteID, trimmedStringArg(args, targetTeamKey))
+	addRateLimit(&annos, ratelimitData)
+	switch code := slackErrorCode(err); {
+	case code == slackErrApprovalInactive || code == slackErrInactiveInvite:
+		message = fmt.Sprintf(
+			"Slack Connect invitation %s is no longer active: it was already declined, expired or was revoked. Nothing was changed.", inviteID)
+	case err != nil:
+		wrapped := client.WrapError(err, manageInvitesFailureMessage(
+			fmt.Sprintf("declining Slack Connect invitation %s", inviteID), code), &annos)
+		return nil, annos, wrapped
+	}
+
+	ctxzap.Extract(ctx).Info("declined Slack Connect invitation", zap.String(inviteIDKey, inviteID))
+	return inviteDecisionResult(inviteID, message), annos, nil
+}
+
+func inviteDecisionResult(inviteID string, message string) *structpb.Struct {
+	return actions.NewReturnValues(true,
+		actions.NewStringReturnField(messageKey, message),
+		actions.NewStringReturnField(inviteIDKey, inviteID),
+	)
+}
+
+// pendingInvite is one element of invites_json.
+type pendingInvite struct {
+	InviteID        string             `json:"invite_id"`
+	ChannelID       string             `json:"channel_id"`
+	Direction       string             `json:"direction"`
+	Status          string             `json:"status"`
+	RecipientEmail  string             `json:"recipient_email"`
+	RecipientUserID string             `json:"recipient_user_id"`
+	InvitingTeamID  string             `json:"inviting_team_id"`
+	Acceptances     []inviteAcceptance `json:"acceptances"`
+}
+
+type inviteAcceptance struct {
+	AcceptingTeamID string `json:"accepting_team_id"`
+	ApprovalStatus  string `json:"approval_status"`
+}
+
+// listSlackConnectInvites reads every page. A failure on any page fails the
+// action, so a caller never mistakes part of the list for all of it.
+func (o *workspaceResourceType) listSlackConnectInvites(
+	ctx context.Context,
+	_ *structpb.Struct,
+) (*structpb.Struct, annotations.Annotations, error) {
+	if o.botClient == nil {
+		return nil, nil, errClientNotInitialized()
+	}
+
+	var annos annotations.Annotations
+	inviteIDs := []string{}
+	invites := []pendingInvite{}
+	cursor := ""
+	for {
+		page, nextCursor, ratelimitData, err := o.botClient.ListConnectInvites(ctx, cursor)
+		addRateLimit(&annos, ratelimitData)
+		if err != nil {
+			wrapped := client.WrapError(err, manageInvitesFailureMessage("listing Slack Connect invitations", slackErrorCode(err)), &annos)
+			return nil, annos, wrapped
+		}
+		for _, item := range page {
+			if item.Invite.ID == "" {
+				return nil, annos, status.Error(codes.Internal, "baton-slack: Slack returned a Slack Connect invitation without an ID")
+			}
+			acceptances := []inviteAcceptance{}
+			for _, acceptance := range item.Acceptances {
+				acceptances = append(acceptances, inviteAcceptance{
+					AcceptingTeamID: acceptance.AcceptingTeam.ID,
+					ApprovalStatus:  acceptance.ApprovalStatus,
+				})
+			}
+			inviteIDs = append(inviteIDs, item.Invite.ID)
+			invites = append(invites, pendingInvite{
+				InviteID:        item.Invite.ID,
+				ChannelID:       item.Channel.ID,
+				Direction:       item.Direction,
+				Status:          item.Status,
+				RecipientEmail:  item.Invite.RecipientEmail,
+				RecipientUserID: item.Invite.RecipientUserID,
+				InvitingTeamID:  item.Invite.InvitingTeam.ID,
+				Acceptances:     acceptances,
+			})
+		}
+		if nextCursor == "" {
+			break
+		}
+		if nextCursor == cursor {
+			return nil, annos, status.Error(codes.Internal, "baton-slack: Slack returned the same page of Slack Connect invitations twice")
+		}
+		cursor = nextCursor
+	}
+
+	invitesJSON, err := json.Marshal(invites)
+	if err != nil {
+		return nil, annos, fmt.Errorf("baton-slack: encoding Slack Connect invitations: %w", err)
+	}
+
+	return actions.NewReturnValues(true,
+		actions.NewStringReturnField(messageKey, fmt.Sprintf("Found %d pending Slack Connect invitations.", len(invites))),
+		actions.NewStringListReturnField(inviteIDsKey, inviteIDs),
+		actions.NewNumberReturnField(countKey, float64(len(invites))),
+		actions.NewStringReturnField(invitesJSONKey, string(invitesJSON)),
+	), annos, nil
+}
+
+// manageInvitesFailureMessage describes a failed approve, decline or list call
+// and, where there is one, the fix.
+func manageInvitesFailureMessage(operation string, slackCode string) string {
+	var fix string
+	switch slackCode {
+	case slackErrMissingScope:
+		fix = "the bot token is missing the conversations.connect:manage scope. Add it to the Slack app and have a workspace owner or admin reinstall the app"
+	case "not_allowed_token_type":
+		fix = "Slack accepts only a bot token here. Configure the connector with the Slack app's bot token"
+	case slackErrRestrictedAction:
+		fix = "a workspace setting does not allow this app to do that. " +
+			"The app must be installed by someone who may manage Slack Connect invitations"
+	case "not_paid":
+		fix = "Slack Connect needs a paid Slack plan"
+	case "invite_not_found":
+		fix = "Slack could not find the invitation. Check the invite ID"
+	case "approval_not_found":
+		fix = "nothing is waiting for approval on this invitation. The invited person may not have accepted it yet"
+	case slackErrApprovalInactive, "invalid_action":
+		fix = "the invitation can no longer be approved. It may already be approved or declined, or it expired"
+	case "missing_target_team":
+		fix = "Slack needs target_team for this invitation. Set it to the workspace or organization ID of the other party"
+	}
+	return failureMessage(operation, fix)
+}
+
+func failureMessage(operation string, fix string) string {
+	message := "baton-slack: " + operation + " failed"
+	if fix == "" {
+		return message
+	}
+	return message + ": " + fix
+}
+
+// removeUserFromChannel removes a person with conversations.kick. No log or
+// error names the person.
+func (o *workspaceResourceType) removeUserFromChannel(
+	ctx context.Context,
+	args *structpb.Struct,
+) (*structpb.Struct, annotations.Annotations, error) {
+	channelID := trimmedStringArg(args, channelIDKey)
+	if channelID == "" {
+		return nil, nil, invalidArgument("channel_id is required")
+	}
+	userID := trimmedStringArg(args, userIDKey)
+	if userID == "" {
+		return nil, nil, invalidArgument("user_id is required")
+	}
+	if strings.ContainsAny(userID, ", \t\r\n") {
+		return nil, nil, invalidArgument("user_id must be a single Slack user ID, such as U0123456789")
+	}
+	if o.client == nil {
+		return nil, nil, errClientNotInitialized()
+	}
+
+	var annos annotations.Annotations
+	message := fmt.Sprintf("The person was removed from channel %s.", channelID)
+	err := o.client.KickUserFromConversationContext(ctx, channelID, userID)
+	switch code := slackErrorCode(err); {
+	case code == slackErrNotInChannel:
+		if err := o.requireAppInChannel(ctx, channelID, &annos); err != nil {
+			return nil, annos, err
+		}
+		message = fmt.Sprintf("The person is not a member of channel %s. Nothing was changed.", channelID)
+	case err != nil:
+		wrapped := client.WrapError(withoutResponseMessages(err), removeUserFailureMessage(code, channelID), &annos)
+		return nil, annos, wrapped
+	}
+
+	ctxzap.Extract(ctx).Info("removed person from channel, or they were not in it", zap.String(channelIDKey, channelID))
+	return actions.NewReturnValues(true,
+		actions.NewStringReturnField(messageKey, message),
+		actions.NewStringReturnField(channelIDKey, channelID),
+		actions.NewStringReturnField(userIDKey, userID),
+	), annos, nil
+}
+
+// requireAppInChannel tells the two meanings of not_in_channel apart. Slack
+// documents it on conversations.kick as "User was not in the channel", but
+// other methods use it for an app that is not in the channel. Reading that as
+// success would report access as removed when it was not.
+func (o *workspaceResourceType) requireAppInChannel(ctx context.Context, channelID string, annos *annotations.Annotations) error {
+	channel, err := o.client.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{ChannelID: channelID})
+	if err != nil {
+		return client.WrapError(err, fmt.Sprintf(
+			"baton-slack: Slack reported not_in_channel for channel %s, and checking whether the Slack app is a member failed", channelID), annos)
+	}
+	if !channel.IsMember {
+		return status.Errorf(codes.FailedPrecondition,
+			"baton-slack: nobody was removed from channel %s, because the Slack app is not a member of it. Add the app to the channel and try again", channelID)
+	}
+	return nil
+}
+
+func removeUserFailureMessage(slackCode string, channelID string) string {
+	var fix string
+	switch slackCode {
+	case slackErrMissingScope:
+		fix = "the bot token is missing a scope. Add channels:manage for public channels and groups:write for private channels, then reinstall the Slack app"
+	case slackErrChannelNotFound:
+		fix = "Slack could not find the channel. Check the channel ID. " +
+			"For a private channel, a channel member must add the Slack app to it first, because the app cannot see private channels it is not in"
+	case "user_not_found":
+		fix = "Slack could not find that user ID"
+	case "cant_kick_self":
+		fix = "the user ID belongs to the Slack app itself, which cannot remove itself"
+	case "cant_kick_from_general":
+		fix = "Slack does not allow removing people from the workspace's general channel"
+	case slackErrRestrictedAction:
+		fix = "a workspace setting does not allow this app to remove people from channels. A Slack admin controls it"
+	case "leave_failed":
+		fix = "Slack could not remove the person, for example because their organization requires them to stay in the channel"
+	case "not_supported", "method_not_supported_for_channel_type":
+		fix = "Slack does not support removing this person from this channel. " +
+			"If they belong to another organization, remove them or disconnect the organization in Slack"
+	}
+	return failureMessage(fmt.Sprintf("removing a person from channel %s", channelID), fix)
 }

@@ -60,7 +60,7 @@ func newStubbedWorkspaceBuilder(t *testing.T, skipWorkspaceRoleResourceType bool
 	t.Cleanup(server.Close)
 
 	slackClient := slack.New("test-token", slack.OptionAPIURL(server.URL+"/"))
-	return workspaceBuilder(slackClient, nil, skipWorkspaceRoleResourceType)
+	return workspaceBuilder(slackClient, nil, nil, skipWorkspaceRoleResourceType)
 }
 
 // grantsByEntitlementType counts the grants Grants returned, keyed by the
@@ -116,7 +116,7 @@ func TestWorkspaceGrants_MemberGrantsSurviveRoleFilter(t *testing.T) {
 // neither the resource-type skip annotations nor a resource-level SkipGrants may
 // be applied to it — they suppress the whole pass, not just the role grants.
 func TestWorkspaceResourceType_NoSkipAnnotations(t *testing.T) {
-	rt := workspaceBuilder(nil, nil, true).ResourceType(context.Background())
+	rt := workspaceBuilder(nil, nil, nil, true).ResourceType(context.Background())
 	for _, a := range rt.GetAnnotations() {
 		if a.MessageIs(&v2.SkipEntitlements{}) ||
 			a.MessageIs(&v2.SkipEntitlementsAndGrants{}) ||
