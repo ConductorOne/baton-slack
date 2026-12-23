@@ -59,10 +59,12 @@ const (
 )
 
 // Limits on waiting for Slack between pages of conversations.listConnectInvites,
-// which allows about one call a minute.
+// which allows about one call a minute. The maximums cover the whole list: C1
+// gives a hosted action about four minutes, and a list that cannot finish in
+// that time should fail with Slack's rate limit rather than run out of time.
 const (
 	defaultListInvitesWait = time.Minute
-	maxListInvitesWait     = 2 * time.Minute
+	maxListInvitesWait     = 3 * time.Minute
 	maxListInvitesRetries  = 3
 )
 
@@ -730,12 +732,14 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 	cursor := ""
 	seen := map[string]bool{}
 	retries := 0
+	var waited time.Duration
 	for {
 		page, nextCursor, ratelimitData, err := o.botClient.ListConnectInvites(ctx, cursor)
 		addRateLimit(&annos, ratelimitData)
 		if err != nil && cursor != "" && retries < maxListInvitesRetries {
-			if wait, ok := listInvitesWait(err, ratelimitData); ok {
+			if wait, ok := listInvitesWait(err, ratelimitData); ok && waited+wait <= maxListInvitesWait {
 				retries++
+				waited += wait
 				if waitErr := sleepContext(ctx, wait); waitErr != nil {
 					return nil, annos, fmt.Errorf("baton-slack: waiting for Slack's rate limit while listing Slack Connect invitations: %w", waitErr)
 				}
@@ -777,7 +781,6 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 		}
 		seen[nextCursor] = true
 		cursor = nextCursor
-		retries = 0
 	}
 
 	invitesJSON, err := json.Marshal(invites)
@@ -794,11 +797,10 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 }
 
 // listInvitesWait returns how long to wait before asking for the same page again.
-// It reports false when err is not a rate limit or the wait is too long.
+// It reports false when err is not a rate limit.
 func listInvitesWait(err error, ratelimitData *v2.RateLimitDescription) (time.Duration, bool) {
 	if ratelimitData.GetStatus() == v2.RateLimitDescription_STATUS_OVERLIMIT {
-		wait := max(time.Until(ratelimitData.GetResetAt().AsTime()), 0)
-		return wait, wait <= maxListInvitesWait
+		return max(time.Until(ratelimitData.GetResetAt().AsTime()), 0), true
 	}
 	// Slack can also answer HTTP 200 with this code and no Retry-After header.
 	return defaultListInvitesWait, slackErrorCode(err) == slackErrRateLimited

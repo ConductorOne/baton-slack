@@ -287,6 +287,14 @@ func TestListSlackConnectInvites_Failures(t *testing.T) {
 		{"missing scope", []string{slackError("missing_scope")}, codes.PermissionDenied, "conversations.connect:manage"},
 		{"first page rate limited", []string{rateLimitedResponse}, codes.Unavailable, "listing Slack Connect invitations failed"},
 		{
+			"rate limited too often across pages",
+			[]string{
+				listPageOne, rateLimitedNowResponse, rateLimitedNowResponse,
+				strings.Replace(listPageOne, "cursor-2", "cursor-3", 1), rateLimitedNowResponse, rateLimitedNowResponse,
+			},
+			codes.Unavailable, "listing Slack Connect invitations failed",
+		},
+		{
 			"second page stays rate limited",
 			[]string{listPageOne, rateLimitedNowResponse, rateLimitedNowResponse, rateLimitedNowResponse, rateLimitedNowResponse},
 			codes.Unavailable, "listing Slack Connect invitations failed",

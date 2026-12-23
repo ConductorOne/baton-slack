@@ -101,7 +101,7 @@ How they behave:
 - Declining an invitation that is no longer active succeeds and changes nothing. If the invitation may have been approved earlier, check the channel in Slack.
 - An unknown invite ID fails.
 - `invites_json` is a JSON array with one object per invitation, including the invite ID, channel ID, direction, status, and recipient. It can contain the recipient's email address.
-- The list works for an app installed on a workspace, not for one installed on a whole Slack organization. It does not include invitations to direct messages. Slack allows about one list request per minute, so do not run the action often. With more than 500 pending invitations it needs several requests, so it waits for Slack between them and can take several minutes.
+- The list works for an app installed on a workspace, not for one installed on a whole Slack organization. It does not include invitations to direct messages. Slack allows about one list request per minute, so do not run the action often. With more than 500 pending invitations it needs several requests, so it waits for Slack between them, for up to 3 minutes in total. A list too long for that fails and returns nothing.
 
 <Note>
 **These actions cannot cancel an invitation that nobody has accepted.** Revoke it in Slack, or let it expire.
