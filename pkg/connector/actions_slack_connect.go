@@ -58,9 +58,9 @@ const (
 	slackErrRateLimited      = "ratelimited"
 )
 
-// Limits on waiting for Slack's rate limit between pages: the retries are for one
-// page and the wait is for one whole action. C1 gives a hosted action about four minutes, and one that cannot
-// finish in that time should fail with the rate limit rather than run out of time.
+// Limits on waiting for Slack's rate limit between pages. The retries are for one
+// page and the wait is for one whole action. C1 gives a hosted action about four
+// minutes, so a longer one should fail with the rate limit, not run out of time.
 const (
 	defaultRateLimitWait = time.Minute
 	maxRateLimitWait     = 3 * time.Minute
@@ -284,8 +284,8 @@ var removeUserFromChannelSchema = &v2.BatonActionSchema{
 	Description: "Remove one person from a Slack channel. Removing someone who is not in the channel succeeds. " +
 		"It covers people who are already in the channel; it does not cancel a pending Slack Connect invitation. " +
 		"Slack does not document whether this works for people outside your organization, so check the channel afterwards. " +
-		"Requirements: the bot token has the channels:manage scope for public channels and groups:write for private ones, " +
-		"and the Slack app is a member of the channel.",
+		"Requirements: the bot token has the channels:manage and channels:read scopes for public channels, " +
+		"and groups:write and groups:read for private ones, and the Slack app is a member of the channel.",
 	Arguments: []*config_sdk.Field{
 		{
 			Name:        channelIDKey,
@@ -930,8 +930,12 @@ func (o *workspaceResourceType) requireUserNotInChannel(ctx context.Context, cha
 			}
 		}
 		if err != nil {
-			return client.WrapError(err, fmt.Sprintf(
-				"baton-slack: Slack reported not_in_channel for channel %s, and reading the channel's members to confirm it failed", channelID), annos)
+			fix := ""
+			if slackErrorCode(err) == slackErrMissingScope {
+				fix = "the bot token is missing a scope. Add channels:read for public channels and groups:read for private channels, then reinstall the Slack app"
+			}
+			return client.WrapError(err, failureMessage(fmt.Sprintf(
+				"confirming Slack's not_in_channel answer by reading the members of channel %s", channelID), fix), annos)
 		}
 		if slices.Contains(members, userID) {
 			return status.Errorf(codes.FailedPrecondition,

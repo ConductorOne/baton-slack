@@ -395,12 +395,12 @@ func TestRemoveUserFromChannel(t *testing.T) {
 		{
 			"members cannot be read",
 			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {slackError("missing_scope")}},
-			[]string{methodKick, methodMembers}, codes.PermissionDenied, "to confirm it failed",
+			[]string{methodKick, methodMembers}, codes.PermissionDenied, "groups:read",
 		},
 		{
 			"members answer has no ok",
 			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {`{}`}},
-			[]string{methodKick, methodMembers}, codes.Internal, "to confirm it failed",
+			[]string{methodKick, methodMembers}, codes.Internal, "confirming Slack's not_in_channel answer",
 		},
 		{
 			"members page rate limited once",
@@ -410,7 +410,7 @@ func TestRemoveUserFromChannel(t *testing.T) {
 		{
 			"members page stays rate limited",
 			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {othersPageOne, rateLimitedLongResponse}},
-			[]string{methodKick, methodMembers, methodMembers}, codes.Unavailable, "to confirm it failed",
+			[]string{methodKick, methodMembers, methodMembers}, codes.Unavailable, "confirming Slack's not_in_channel answer",
 		},
 		{
 			"members page repeats",
