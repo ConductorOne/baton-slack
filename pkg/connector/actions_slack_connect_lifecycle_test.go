@@ -382,6 +382,16 @@ func TestRemoveUserFromChannel(t *testing.T) {
 			[]string{methodKick, methodMembers}, codes.Internal, "to confirm it failed",
 		},
 		{
+			"members page rate limited once",
+			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {othersPageOne, rateLimitedNowResponse, othersPageTwo}},
+			[]string{methodKick, methodMembers, methodMembers, methodMembers}, codes.OK, "Nothing was changed",
+		},
+		{
+			"members page stays rate limited",
+			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {othersPageOne, rateLimitedLongResponse}},
+			[]string{methodKick, methodMembers, methodMembers}, codes.Unavailable, "to confirm it failed",
+		},
+		{
 			"members page repeats",
 			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {othersPageOne, othersPageOne}},
 			[]string{methodKick, methodMembers, methodMembers}, codes.Internal, "same page",
@@ -424,7 +434,7 @@ func TestRemoveUserFromChannel(t *testing.T) {
 			}
 			for i := 1; i < len(tc.calls); i++ {
 				assertFormValue(t, fake.call(i).form, "channel", "C0123")
-				if i == 2 {
+				if i >= 2 {
 					assertFormValue(t, fake.call(i).form, "cursor", "cursor-2")
 				}
 			}

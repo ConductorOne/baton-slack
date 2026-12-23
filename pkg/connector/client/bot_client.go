@@ -36,8 +36,9 @@ const (
 	// to about one call a minute, so ask for as much as possible per call.
 	listConnectInvitesPageSize = 500
 
-	// channelMembersPageSize is what Slack recommends; it must be under 1000.
-	channelMembersPageSize = 200
+	// channelMembersPageSize is Slack's maximum. Slack suggests 200, but that is
+	// too many calls for a large channel.
+	channelMembersPageSize = 999
 )
 
 // BotClient calls Slack Web API methods with the bot token. Unlike Client, it

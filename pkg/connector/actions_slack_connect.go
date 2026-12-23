@@ -58,14 +58,13 @@ const (
 	slackErrRateLimited      = "ratelimited"
 )
 
-// Limits on waiting for Slack between pages of conversations.listConnectInvites,
-// which allows about one call a minute. The maximums cover the whole list: C1
-// gives a hosted action about four minutes, and a list that cannot finish in
-// that time should fail with Slack's rate limit rather than run out of time.
+// Limits on waiting for Slack's rate limit between pages. The maximums cover one
+// whole action: C1 gives a hosted action about four minutes, and one that cannot
+// finish in that time should fail with the rate limit rather than run out of time.
 const (
-	defaultListInvitesWait = time.Minute
-	maxListInvitesWait     = 3 * time.Minute
-	maxListInvitesRetries  = 3
+	defaultRateLimitWait = time.Minute
+	maxRateLimitWait     = 3 * time.Minute
+	maxRateLimitRetries  = 3
 )
 
 var _ connectorbuilder.ResourceActionProvider = (*workspaceResourceType)(nil)
@@ -715,9 +714,7 @@ type inviteAcceptance struct {
 }
 
 // listSlackConnectInvites reads every page. A failure on any page fails the
-// action, so a caller never mistakes part of the list for all of it. A rate
-// limit after the first page is waited out, because starting over would spend
-// the same quota and hit the same limit again.
+// action, so a caller never mistakes part of the list for all of it.
 func (o *workspaceResourceType) listSlackConnectInvites(
 	ctx context.Context,
 	_ *structpb.Struct,
@@ -731,18 +728,16 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 	invites := []pendingInvite{}
 	cursor := ""
 	seen := map[string]bool{}
-	retries := 0
-	var waited time.Duration
+	var waiter pageWaiter
 	for {
 		page, nextCursor, ratelimitData, err := o.botClient.ListConnectInvites(ctx, cursor)
 		addRateLimit(&annos, ratelimitData)
-		if err != nil && cursor != "" && retries < maxListInvitesRetries {
-			if wait, ok := listInvitesWait(err, ratelimitData); ok && waited+wait <= maxListInvitesWait {
-				retries++
-				waited += wait
-				if waitErr := sleepContext(ctx, wait); waitErr != nil {
-					return nil, annos, fmt.Errorf("baton-slack: waiting for Slack's rate limit while listing Slack Connect invitations: %w", waitErr)
-				}
+		if err != nil && cursor != "" {
+			retry, waitErr := waiter.wait(ctx, err, ratelimitData)
+			if waitErr != nil {
+				return nil, annos, waitErr
+			}
+			if retry {
 				continue
 			}
 		}
@@ -796,14 +791,37 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 	), annos, nil
 }
 
-// listInvitesWait returns how long to wait before asking for the same page again.
-// It reports false when err is not a rate limit.
-func listInvitesWait(err error, ratelimitData *v2.RateLimitDescription) (time.Duration, bool) {
-	if ratelimitData.GetStatus() == v2.RateLimitDescription_STATUS_OVERLIMIT {
-		return max(time.Until(ratelimitData.GetResetAt().AsTime()), 0), true
+// pageWaiter waits out rate limits between the pages of one listing, so the same
+// page can be asked for again. Starting over would spend the same quota and hit
+// the same limit again.
+type pageWaiter struct {
+	retries int
+	waited  time.Duration
+}
+
+// wait reports whether it waited and the page should be retried. It does not
+// wait when err is not a rate limit or the limits above are used up. The error
+// is set only when ctx ends during the wait.
+func (w *pageWaiter) wait(ctx context.Context, err error, ratelimitData *v2.RateLimitDescription) (bool, error) {
+	var wait time.Duration
+	switch {
+	case ratelimitData.GetStatus() == v2.RateLimitDescription_STATUS_OVERLIMIT:
+		wait = max(time.Until(ratelimitData.GetResetAt().AsTime()), 0)
+	case slackErrorCode(err) == slackErrRateLimited:
+		// HTTP 200 with this code has no Retry-After header.
+		wait = defaultRateLimitWait
+	default:
+		return false, nil
 	}
-	// Slack can also answer HTTP 200 with this code and no Retry-After header.
-	return defaultListInvitesWait, slackErrorCode(err) == slackErrRateLimited
+	if w.retries >= maxRateLimitRetries || w.waited+wait > maxRateLimitWait {
+		return false, nil
+	}
+	w.retries++
+	w.waited += wait
+	if err := sleepContext(ctx, wait); err != nil {
+		return false, fmt.Errorf("baton-slack: waiting for Slack's rate limit: %w", err)
+	}
+	return true, nil
 }
 
 func sleepContext(ctx context.Context, wait time.Duration) error {
@@ -898,14 +916,24 @@ func (o *workspaceResourceType) removeUserFromChannel(
 // requireUserNotInChannel confirms a not_in_channel answer. Slack documents it on
 // conversations.kick as "User was not in the channel", but other methods use it
 // for an app that is not in the channel. Reading that as success would report
-// access as removed when it was not. It costs one call per 200 members, only
+// access as removed when it was not. It costs one call per 999 members, only
 // after a not_in_channel answer; Slack has no lookup for a single member.
 func (o *workspaceResourceType) requireUserNotInChannel(ctx context.Context, channelID string, userID string, annos *annotations.Annotations) error {
 	cursor := ""
 	seen := map[string]bool{}
+	var waiter pageWaiter
 	for {
 		members, nextCursor, ratelimitData, err := o.botClient.ListChannelMembers(ctx, channelID, cursor)
 		addRateLimit(annos, ratelimitData)
+		if err != nil && cursor != "" {
+			retry, waitErr := waiter.wait(ctx, err, ratelimitData)
+			if waitErr != nil {
+				return waitErr
+			}
+			if retry {
+				continue
+			}
+		}
 		if err != nil {
 			return client.WrapError(err, fmt.Sprintf(
 				"baton-slack: Slack reported not_in_channel for channel %s, and reading the channel's members to confirm it failed", channelID), annos)
