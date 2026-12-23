@@ -12,6 +12,7 @@ import (
 
 	"github.com/conductorone/baton-sdk/pkg/actions"
 	"github.com/conductorone/baton-slack/pkg/connector/client"
+	"github.com/slack-go/slack"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -287,14 +288,6 @@ func TestListSlackConnectInvites_Failures(t *testing.T) {
 		{"missing scope", []string{slackError("missing_scope")}, codes.PermissionDenied, "conversations.connect:manage"},
 		{"first page rate limited", []string{rateLimitedResponse}, codes.Unavailable, "listing Slack Connect invitations failed"},
 		{
-			"rate limited too often across pages",
-			[]string{
-				listPageOne, rateLimitedNowResponse, rateLimitedNowResponse,
-				strings.Replace(listPageOne, "cursor-2", "cursor-3", 1), rateLimitedNowResponse, rateLimitedNowResponse,
-			},
-			codes.Unavailable, "listing Slack Connect invitations failed",
-		},
-		{
 			"second page stays rate limited",
 			[]string{listPageOne, rateLimitedNowResponse, rateLimitedNowResponse, rateLimitedNowResponse, rateLimitedNowResponse},
 			codes.Unavailable, "listing Slack Connect invitations failed",
@@ -329,6 +322,32 @@ func TestListSlackConnectInvites_WaitsForRateLimit(t *testing.T) {
 	assertFormValue(t, fake.call(2).form, "cursor", "cursor-2")
 	if client.IsRateLimited(&annos) {
 		t.Error("a list that succeeded still reports a rate limit")
+	}
+}
+
+// Short rate limits on many pages must not add up to a failure.
+func TestListSlackConnectInvites_RetriesArePerPage(t *testing.T) {
+	ws, fake := newFakeSlackWorkspace(t, map[string][]string{methodList: {
+		listPageOne,
+		rateLimitedNowResponse, rateLimitedNowResponse,
+		strings.NewReplacer("I0001", "I0002", "cursor-2", "cursor-3").Replace(listPageOne),
+		rateLimitedNowResponse, rateLimitedNowResponse,
+		`{"ok": true, "invites": [{"invite": {"id": "I0003"}}]}`,
+	}})
+	result, _, err := ws.listSlackConnectInvites(context.Background(), nil)
+	assertSuccess(t, result, err, nil)
+	if ids, _ := actions.GetStringSliceArg(result, inviteIDsKey); !slices.Equal(ids, []string{"I0001", "I0002", "I0003"}) {
+		t.Errorf("invite_ids = %v", ids)
+	}
+	assertFormValue(t, fake.call(6).form, "cursor", "cursor-3")
+}
+
+// Each wait here fits the limit on its own, but not together.
+func TestPageWaiter_TotalWait(t *testing.T) {
+	waiter := pageWaiter{waited: maxRateLimitWait - 10*time.Second}
+	retry, err := waiter.wait(context.Background(), slack.SlackErrorResponse{Err: slackErrRateLimited}, nil)
+	if retry || err != nil {
+		t.Errorf("wait = %v, %v; want no wait once the total is used up", retry, err)
 	}
 }
 

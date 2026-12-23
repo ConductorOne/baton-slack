@@ -58,13 +58,13 @@ const (
 	slackErrRateLimited      = "ratelimited"
 )
 
-// Limits on waiting for Slack's rate limit between pages. The maximums cover one
-// whole action: C1 gives a hosted action about four minutes, and one that cannot
+// Limits on waiting for Slack's rate limit between pages: the retries are for one
+// page and the wait is for one whole action. C1 gives a hosted action about four minutes, and one that cannot
 // finish in that time should fail with the rate limit rather than run out of time.
 const (
 	defaultRateLimitWait = time.Minute
 	maxRateLimitWait     = 3 * time.Minute
-	maxRateLimitRetries  = 3
+	maxRateLimitRetries  = 3 // per page
 )
 
 var _ connectorbuilder.ResourceActionProvider = (*workspaceResourceType)(nil)
@@ -776,6 +776,7 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 		}
 		seen[nextCursor] = true
 		cursor = nextCursor
+		waiter.retries = 0
 	}
 
 	invitesJSON, err := json.Marshal(invites)
@@ -951,6 +952,7 @@ func (o *workspaceResourceType) requireUserNotInChannel(ctx context.Context, cha
 		}
 		seen[nextCursor] = true
 		cursor = nextCursor
+		waiter.retries = 0
 	}
 }
 
