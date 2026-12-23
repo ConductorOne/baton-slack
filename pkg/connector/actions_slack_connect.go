@@ -46,10 +46,6 @@ const (
 	countKey                 = "count"
 	invitesJSONKey           = "invites_json"
 
-	// channelMembersPageSize is what Slack recommends; it must be under 1000.
-	// https://docs.slack.dev/reference/methods/conversations.members
-	channelMembersPageSize = 200
-
 	slackErrNotInChannel     = "not_in_channel"
 	slackErrAlreadyInChannel = "already_in_channel"
 	slackErrAlreadyApproved  = "already_approved"
@@ -825,7 +821,7 @@ func (o *workspaceResourceType) removeUserFromChannel(
 	if strings.ContainsAny(userID, ", \t\r\n") {
 		return nil, nil, invalidArgument("user_id must be a single Slack user ID, such as U0123456789")
 	}
-	if o.client == nil || o.botClient == nil {
+	if o.botClient == nil {
 		return nil, nil, errClientNotInitialized()
 	}
 
@@ -861,13 +857,10 @@ func (o *workspaceResourceType) requireUserNotInChannel(ctx context.Context, cha
 	cursor := ""
 	seen := map[string]bool{}
 	for {
-		members, nextCursor, err := o.client.GetUsersInConversationContext(ctx, &slack.GetUsersInConversationParameters{
-			ChannelID: channelID,
-			Cursor:    cursor,
-			Limit:     channelMembersPageSize,
-		})
+		members, nextCursor, ratelimitData, err := o.botClient.ListChannelMembers(ctx, channelID, cursor)
+		addRateLimit(annos, ratelimitData)
 		if err != nil {
-			return client.WrapError(withoutResponseMessages(err), fmt.Sprintf(
+			return client.WrapError(err, fmt.Sprintf(
 				"baton-slack: Slack reported not_in_channel for channel %s, and reading the channel's members to confirm it failed", channelID), annos)
 		}
 		if slices.Contains(members, userID) {

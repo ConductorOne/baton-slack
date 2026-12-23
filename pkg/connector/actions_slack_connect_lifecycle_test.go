@@ -329,6 +329,16 @@ func TestRemoveUserFromChannel(t *testing.T) {
 			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {slackError("missing_scope")}},
 			[]string{methodKick, methodMembers}, codes.PermissionDenied, "to confirm it failed",
 		},
+		{
+			"members answer has no ok",
+			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {`{}`}},
+			[]string{methodKick, methodMembers}, codes.Internal, "to confirm it failed",
+		},
+		{
+			"members page repeats",
+			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {othersPageOne, othersPageOne}},
+			[]string{methodKick, methodMembers, methodMembers}, codes.Internal, "same page",
+		},
 		{"no ok and no error", map[string][]string{methodKick: {`{}`}}, []string{methodKick}, codes.Internal, "removing a person"},
 		{"ok with errors", map[string][]string{methodKick: {`{"ok": true, "errors": {"U0456": "failed"}}`}}, []string{methodKick}, codes.Internal, "removing a person"},
 		{"channel not found", map[string][]string{methodKick: {slackError("channel_not_found")}}, []string{methodKick}, codes.NotFound, "add the Slack app to it first"},
@@ -367,6 +377,9 @@ func TestRemoveUserFromChannel(t *testing.T) {
 			}
 			for i := 1; i < len(tc.calls); i++ {
 				assertFormValue(t, fake.call(i).form, "channel", "C0123")
+				if i == 2 {
+					assertFormValue(t, fake.call(i).form, "cursor", "cursor-2")
+				}
 			}
 		})
 	}

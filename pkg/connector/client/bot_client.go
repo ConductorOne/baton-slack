@@ -28,9 +28,16 @@ const (
 	// https://docs.slack.dev/reference/methods/conversations.kick
 	methodKick = "conversations.kick"
 
+	// Needs channels:read for public channels and groups:read for private ones.
+	// https://docs.slack.dev/reference/methods/conversations.members
+	methodMembers = "conversations.members"
+
 	// listConnectInvitesPageSize is Slack's maximum. The method is rate limited
 	// to about one call a minute, so ask for as much as possible per call.
 	listConnectInvitesPageSize = 500
+
+	// channelMembersPageSize is what Slack recommends; it must be under 1000.
+	channelMembersPageSize = 200
 )
 
 // BotClient calls Slack Web API methods with the bot token. Unlike Client, it
@@ -135,4 +142,23 @@ func (b *BotClient) KickUser(ctx context.Context, channelID string, userID strin
 		return ratelimitData, nil
 	}
 	return ratelimitData, status.Errorf(codes.Internal, "%s answered ok but reported errors", methodKick)
+}
+
+// ListChannelMembers returns one page of a channel's member IDs and the cursor of
+// the next page, empty on the last one.
+func (b *BotClient) ListChannelMembers(ctx context.Context, channelID string, cursor string) ([]string, string, *v2.RateLimitDescription, error) {
+	payload := map[string]interface{}{"channel": channelID, "limit": channelMembersPageSize}
+	if cursor != "" {
+		payload["cursor"] = cursor
+	}
+	var response struct {
+		BaseResponse
+		Pagination
+		Members []string `json:"members"`
+	}
+	ratelimitData, err := b.call(ctx, methodMembers, payload, &response, &response.BaseResponse)
+	if err != nil {
+		return nil, "", ratelimitData, err
+	}
+	return response.Members, response.ResponseMetadata.NextCursor, ratelimitData, nil
 }
