@@ -88,7 +88,8 @@ func TestInviteDecision_Request(t *testing.T) {
 }
 
 // C1 can send the same invocation again after a transport error, so a repeat
-// must succeed. Codes that do not prove the work is done must fail.
+// succeeds when Slack's code proves the work is done. Any other code must fail:
+// a decline must not report success for an invitation that may be approved.
 func TestInviteDecision_SlackErrors(t *testing.T) {
 	approve := func(ws *workspaceResourceType) actions.ActionHandler { return ws.approveSlackConnectInvite }
 	decline := func(ws *workspaceResourceType) actions.ActionHandler { return ws.declineSlackConnectInvite }
@@ -103,12 +104,13 @@ func TestInviteDecision_SlackErrors(t *testing.T) {
 		{"approve twice", methodApprove, approve, "already_approved", codes.OK, "already approved"},
 		{"approve no longer valid", methodApprove, approve, "invalid_action", codes.FailedPrecondition, "no longer waiting for a decision"},
 		{"approve inactive", methodApprove, approve, "approval_inactive", codes.FailedPrecondition, "no longer waiting for a decision"},
+		{"approve revoked", methodApprove, approve, "inactive_invite", codes.FailedPrecondition, "no longer waiting for a decision"},
 		{"approve unknown ID", methodApprove, approve, "invite_not_found", codes.NotFound, "Check the invite ID"},
 		{"approve not accepted yet", methodApprove, approve, "approval_not_found", codes.NotFound, "may not have accepted"},
 		{"approve needs target team", methodApprove, approve, "missing_target_team", codes.InvalidArgument, "target_team"},
 		{"approve missing scope", methodApprove, approve, "missing_scope", codes.PermissionDenied, "conversations.connect:manage"},
-		{"decline twice", methodDecline, decline, "approval_inactive", codes.OK, "no longer active"},
-		{"decline revoked", methodDecline, decline, "inactive_invite", codes.OK, "no longer active"},
+		{"decline twice", methodDecline, decline, "approval_inactive", codes.FailedPrecondition, "may already be approved"},
+		{"decline revoked", methodDecline, decline, "inactive_invite", codes.FailedPrecondition, "may already be approved"},
 		{"decline unknown ID", methodDecline, decline, "invite_not_found", codes.NotFound, "Check the invite ID"},
 		{"decline not accepted yet", methodDecline, decline, "approval_not_found", codes.NotFound, "may not have accepted"},
 		{"decline missing scope", methodDecline, decline, "missing_scope", codes.PermissionDenied, "conversations.connect:manage"},

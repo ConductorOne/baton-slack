@@ -181,11 +181,11 @@ var declineSlackConnectInviteSchema = &v2.BatonActionSchema{
 	DisplayName: "Decline Slack Connect Invite",
 	Description: "Decline a Slack Connect invitation that is waiting for approval. " +
 		"This action cannot cancel an invitation you sent that nobody has accepted yet; revoke that in Slack. " +
-		"Declining one that Slack reports as no longer active succeeds and changes nothing. " +
+		"Declining one that Slack reports as no longer active fails, because it may already be approved. " +
 		"Requirements: a paid Slack plan; the bot token has the conversations.connect:manage scope; " +
 		"and the Slack app was installed by a workspace owner or admin.",
 	Arguments:   inviteDecisionArguments("decline"),
-	ReturnTypes: inviteDecisionReturnTypes("True when the invitation is declined or no longer active."),
+	ReturnTypes: inviteDecisionReturnTypes("True when the invitation is declined."),
 	ActionType:  []v2.ActionType{v2.ActionType_ACTION_TYPE_DYNAMIC},
 }
 
@@ -655,9 +655,9 @@ func (o *workspaceResourceType) approveSlackConnectInvite(
 	return inviteDecisionResult(inviteID, message), annos, nil
 }
 
-// declineSlackConnectInvite declines an invitation. approval_inactive and
-// inactive_invite mean the invitation exists but was declined, expired or
-// revoked, which is what declining is for. Unknown IDs get other codes and fail.
+// declineSlackConnectInvite declines an invitation. It fails on approval_inactive
+// and inactive_invite, so declining twice fails: Slack does not say which code an
+// approved invitation gets, and its pending list cannot tell approved from declined.
 func (o *workspaceResourceType) declineSlackConnectInvite(
 	ctx context.Context,
 	args *structpb.Struct,
@@ -671,22 +671,16 @@ func (o *workspaceResourceType) declineSlackConnectInvite(
 	}
 
 	var annos annotations.Annotations
-	message := fmt.Sprintf("Slack Connect invitation %s declined.", inviteID)
 	ratelimitData, err := o.botClient.DeclineSharedInvite(ctx, inviteID, trimmedStringArg(args, targetTeamKey))
 	addRateLimit(&annos, ratelimitData)
-	switch code := slackErrorCode(err); {
-	case code == slackErrApprovalInactive || code == slackErrInactiveInvite:
-		message = fmt.Sprintf(
-			"Slack Connect invitation %s is no longer active: it was probably declined, expired or revoked earlier. "+
-				"Nothing was changed. If it may have been approved earlier, check the channel in Slack.", inviteID)
-	case err != nil:
+	if err != nil {
 		wrapped := client.WrapError(err, manageInvitesFailureMessage(
-			fmt.Sprintf("declining Slack Connect invitation %s", inviteID), code), &annos)
+			fmt.Sprintf("declining Slack Connect invitation %s", inviteID), slackErrorCode(err)), &annos)
 		return nil, annos, wrapped
 	}
 
-	ctxzap.Extract(ctx).Info("Slack Connect invitation is declined or no longer active", zap.String(inviteIDKey, inviteID))
-	return inviteDecisionResult(inviteID, message), annos, nil
+	ctxzap.Extract(ctx).Info("Slack Connect invitation is declined", zap.String(inviteIDKey, inviteID))
+	return inviteDecisionResult(inviteID, fmt.Sprintf("Slack Connect invitation %s declined.", inviteID)), annos, nil
 }
 
 func inviteDecisionResult(inviteID string, message string) *structpb.Struct {
@@ -854,8 +848,8 @@ func manageInvitesFailureMessage(operation string, slackCode string) string {
 		fix = "Slack could not find the invitation. Check the invite ID"
 	case "approval_not_found":
 		fix = "nothing is waiting for approval on this invitation. The invited person may not have accepted it yet"
-	case slackErrApprovalInactive, "invalid_action":
-		fix = "the invitation is no longer waiting for a decision. It may already be approved or declined, or it expired. Check it in Slack"
+	case slackErrApprovalInactive, slackErrInactiveInvite, "invalid_action":
+		fix = "the invitation is no longer waiting for a decision. It may already be approved or declined, or it expired or was revoked. Check it in Slack"
 	case "missing_target_team":
 		fix = "Slack needs target_team for this invitation. Set it to the workspace or organization ID of the other party"
 	}
