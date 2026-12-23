@@ -3,10 +3,12 @@ package connector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/conductorone/baton-sdk/pkg/actions"
 	"github.com/conductorone/baton-slack/pkg/connector/client"
@@ -283,7 +285,13 @@ func TestListSlackConnectInvites_Failures(t *testing.T) {
 		message   string
 	}{
 		{"missing scope", []string{slackError("missing_scope")}, codes.PermissionDenied, "conversations.connect:manage"},
-		{"second page rate limited", []string{listPageOne, rateLimitedResponse}, codes.Unavailable, "listing Slack Connect invitations failed"},
+		{"first page rate limited", []string{rateLimitedResponse}, codes.Unavailable, "listing Slack Connect invitations failed"},
+		{
+			"second page stays rate limited",
+			[]string{listPageOne, rateLimitedNowResponse, rateLimitedNowResponse, rateLimitedNowResponse, rateLimitedNowResponse},
+			codes.Unavailable, "listing Slack Connect invitations failed",
+		},
+		{"second page wait too long", []string{listPageOne, rateLimitedLongResponse}, codes.Unavailable, "listing Slack Connect invitations failed"},
 		{"cursor does not advance", []string{listPageOne, strings.Replace(listPageOne, "I0001", "I0003", 1)}, codes.Internal, "same page"},
 		{"invite without an ID", []string{`{"ok": true, "invites": [{"direction": "outgoing"}]}`}, codes.Internal, "without an ID"},
 		{"no ok and no error", []string{`{}`}, codes.Internal, "neither ok nor an error"},
@@ -297,6 +305,37 @@ func TestListSlackConnectInvites_Failures(t *testing.T) {
 				t.Error("want a rate limit annotation")
 			}
 		})
+	}
+}
+
+func TestListSlackConnectInvites_WaitsForRateLimit(t *testing.T) {
+	ws, fake := newFakeSlackWorkspace(t, map[string][]string{methodList: {
+		listPageOne, rateLimitedNowResponse, `{"ok": true, "invites": [{"invite": {"id": "I0002"}}]}`,
+	}})
+	result, annos, err := ws.listSlackConnectInvites(context.Background(), nil)
+	assertSuccess(t, result, err, nil)
+	if ids, _ := actions.GetStringSliceArg(result, inviteIDsKey); !slices.Equal(ids, []string{"I0001", "I0002"}) {
+		t.Errorf("invite_ids = %v", ids)
+	}
+	assertFormValue(t, fake.call(1).form, "cursor", "cursor-2")
+	assertFormValue(t, fake.call(2).form, "cursor", "cursor-2")
+	if client.IsRateLimited(&annos) {
+		t.Error("a list that succeeded still reports a rate limit")
+	}
+}
+
+func TestListSlackConnectInvites_StopsWaitingWhenCanceled(t *testing.T) {
+	for _, response := range []string{rateLimitedResponse, slackError("ratelimited")} {
+		ws, _ := newFakeSlackWorkspace(t, map[string][]string{methodList: {listPageOne, response}})
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		result, _, err := ws.listSlackConnectInvites(ctx, nil)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "waiting for Slack's rate limit") {
+			t.Errorf("%s: error = %v, want the wait to end with the context", response, err)
+		}
+		if result != nil {
+			t.Errorf("%s: result = %v, want nil", response, result)
+		}
 	}
 }
 

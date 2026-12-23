@@ -32,6 +32,10 @@ const (
 	// rateLimitedResponse makes the fake server answer HTTP 429 with a
 	// Retry-After header, which slack-go returns as *slack.RateLimitedError.
 	rateLimitedResponse = "HTTP 429"
+	// rateLimitedNowResponse is the same with a Retry-After of zero seconds.
+	rateLimitedNowResponse = "HTTP 429 now"
+	// rateLimitedLongResponse asks for a wait of an hour.
+	rateLimitedLongResponse = "HTTP 429 long"
 )
 
 func slackError(code string) string {
@@ -72,8 +76,10 @@ func (f *fakeSlack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Unlock()
 
-	if body == rateLimitedResponse {
-		w.Header().Set("Retry-After", "30")
+	if retryAfter, ok := map[string]string{
+		rateLimitedResponse: "30", rateLimitedNowResponse: "0", rateLimitedLongResponse: "3600",
+	}[body]; ok {
+		w.Header().Set("Retry-After", retryAfter)
 		w.WriteHeader(http.StatusTooManyRequests)
 		return
 	}

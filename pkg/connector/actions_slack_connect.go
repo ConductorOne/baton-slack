@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	config_sdk "github.com/conductorone/baton-sdk/pb/c1/config/v1"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
@@ -54,6 +55,15 @@ const (
 	slackErrMissingScope     = "missing_scope"
 	slackErrRestrictedAction = "restricted_action"
 	slackErrChannelNotFound  = "channel_not_found"
+	slackErrRateLimited      = "ratelimited"
+)
+
+// Limits on waiting for Slack between pages of conversations.listConnectInvites,
+// which allows about one call a minute.
+const (
+	defaultListInvitesWait = time.Minute
+	maxListInvitesWait     = 2 * time.Minute
+	maxListInvitesRetries  = 3
 )
 
 var _ connectorbuilder.ResourceActionProvider = (*workspaceResourceType)(nil)
@@ -703,7 +713,9 @@ type inviteAcceptance struct {
 }
 
 // listSlackConnectInvites reads every page. A failure on any page fails the
-// action, so a caller never mistakes part of the list for all of it.
+// action, so a caller never mistakes part of the list for all of it. A rate
+// limit after the first page is waited out, because starting over would spend
+// the same quota and hit the same limit again.
 func (o *workspaceResourceType) listSlackConnectInvites(
 	ctx context.Context,
 	_ *structpb.Struct,
@@ -717,9 +729,19 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 	invites := []pendingInvite{}
 	cursor := ""
 	seen := map[string]bool{}
+	retries := 0
 	for {
 		page, nextCursor, ratelimitData, err := o.botClient.ListConnectInvites(ctx, cursor)
 		addRateLimit(&annos, ratelimitData)
+		if err != nil && cursor != "" && retries < maxListInvitesRetries {
+			if wait, ok := listInvitesWait(err, ratelimitData); ok {
+				retries++
+				if waitErr := sleepContext(ctx, wait); waitErr != nil {
+					return nil, annos, fmt.Errorf("baton-slack: waiting for Slack's rate limit while listing Slack Connect invitations: %w", waitErr)
+				}
+				continue
+			}
+		}
 		if err != nil {
 			wrapped := client.WrapError(err, manageInvitesFailureMessage("listing Slack Connect invitations", slackErrorCode(err)), &annos)
 			return nil, annos, wrapped
@@ -755,6 +777,7 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 		}
 		seen[nextCursor] = true
 		cursor = nextCursor
+		retries = 0
 	}
 
 	invitesJSON, err := json.Marshal(invites)
@@ -768,6 +791,28 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 		actions.NewNumberReturnField(countKey, float64(len(invites))),
 		actions.NewStringReturnField(invitesJSONKey, string(invitesJSON)),
 	), annos, nil
+}
+
+// listInvitesWait returns how long to wait before asking for the same page again.
+// It reports false when err is not a rate limit or the wait is too long.
+func listInvitesWait(err error, ratelimitData *v2.RateLimitDescription) (time.Duration, bool) {
+	if ratelimitData.GetStatus() == v2.RateLimitDescription_STATUS_OVERLIMIT {
+		wait := max(time.Until(ratelimitData.GetResetAt().AsTime()), 0)
+		return wait, wait <= maxListInvitesWait
+	}
+	// Slack can also answer HTTP 200 with this code and no Retry-After header.
+	return defaultListInvitesWait, slackErrorCode(err) == slackErrRateLimited
+}
+
+func sleepContext(ctx context.Context, wait time.Duration) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // manageInvitesFailureMessage describes a failed approve, decline or list call
