@@ -20,6 +20,8 @@ type workspaceResourceType struct {
 	resourceType       *v2.ResourceType
 	client             *slack.Client
 	businessPlusClient *client.Client
+	// botClient is used only by the Slack Connect actions.
+	botClient *client.BotClient
 	// skipWorkspaceRoleResourceType reports whether workspace_role is excluded
 	// from the sync filter. Grants emits a mix: workspace_role assignments plus
 	// the workspace's own member grants. Only the former are filtered, so this
@@ -38,6 +40,7 @@ func (o *workspaceResourceType) ResourceType(_ context.Context) *v2.ResourceType
 func workspaceBuilder(
 	slackClient *slack.Client,
 	businessPlusClient *client.Client,
+	botClient *client.BotClient,
 	skipWorkspaceRoleResourceType bool,
 ) *workspaceResourceType {
 	return &workspaceResourceType{
@@ -45,6 +48,7 @@ func workspaceBuilder(
 		skipWorkspaceRoleResourceType: skipWorkspaceRoleResourceType,
 		client:                        slackClient,
 		businessPlusClient:            businessPlusClient,
+		botClient:                     botClient,
 	}
 }
 

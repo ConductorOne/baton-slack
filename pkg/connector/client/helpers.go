@@ -188,18 +188,19 @@ func MapSlackErrorToGRPCCode(slackError string) codes.Code {
 		return codes.Unimplemented
 	}
 
-	// Slack Connect codes, from conversations.inviteShared and conversations.join.
+	// Slack Connect codes, from conversations.inviteShared, .join, .kick,
+	// .approveSharedInvite, .declineSharedInvite and .listConnectInvites.
 	// TestSlackConnectCodesDoNotHitEarlierBranches keeps them clear of the branches above.
-	if containsAny(err, "channel_not_found") {
+	if containsAny(err, "channel_not_found", "invite_not_found", "approval_not_found") {
 		return codes.NotFound
 	}
 
 	if containsAny(err, "invalid_email", "recipients_not_specified", "invalid_channel_type", "too_many_emails",
-		"url_in_message", "message_too_long") {
+		"url_in_message", "message_too_long", "missing_target_team", "invalid_link") {
 		return codes.InvalidArgument
 	}
 
-	if containsAny(err, "already_in_channel") {
+	if containsAny(err, "already_in_channel", "already_approved") {
 		return codes.AlreadyExists
 	}
 
@@ -208,7 +209,7 @@ func MapSlackErrorToGRPCCode(slackError string) codes.Code {
 		return codes.PermissionDenied
 	}
 
-	if containsAny(err, "invite_lookup_error", "invite_not_found") {
+	if containsAny(err, "invite_lookup_error") {
 		return codes.Internal
 	}
 
@@ -219,7 +220,8 @@ func MapSlackErrorToGRPCCode(slackError string) codes.Code {
 		"member_limit_exceeded", "inviter_email_not_verified", "channel_archived", "is_archived",
 		"cannot_share_cross_workspace_channel", "method_not_supported_for_channel_type",
 		"app_cannot_join_channel", "too_many_members", "not_workspace_member", "not_supported",
-		"team_added_to_org", "org_login_required") {
+		"team_added_to_org", "org_login_required", "approval_inactive", "inactive_invite", "invalid_action",
+		"channel_conversion_in_progress", "cant_kick_self", "cant_kick_from_general", "leave_failed") {
 		return codes.FailedPrecondition
 	}
 

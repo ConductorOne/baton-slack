@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +32,10 @@ const (
 	// rateLimitedResponse makes the fake server answer HTTP 429 with a
 	// Retry-After header, which slack-go returns as *slack.RateLimitedError.
 	rateLimitedResponse = "HTTP 429"
+	// rateLimitedNowResponse is the same with a Retry-After of zero seconds.
+	rateLimitedNowResponse = "HTTP 429 now"
+	// rateLimitedLongResponse asks for a wait of an hour.
+	rateLimitedLongResponse = "HTTP 429 long"
 )
 
 func slackError(code string) string {
@@ -41,6 +46,7 @@ func slackError(code string) string {
 type slackCall struct {
 	method string
 	form   url.Values
+	auth   string
 }
 
 // fakeSlack serves Slack Web API methods from queued responses and records
@@ -59,7 +65,7 @@ func (f *fakeSlack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	f.mu.Lock()
-	f.calls = append(f.calls, slackCall{method: method, form: r.PostForm})
+	f.calls = append(f.calls, slackCall{method: method, form: r.PostForm, auth: r.Header.Get("Authorization")})
 	queue := f.responses[method]
 	body := slackError("unexpected_call")
 	if len(queue) == 0 {
@@ -70,8 +76,10 @@ func (f *fakeSlack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Unlock()
 
-	if body == rateLimitedResponse {
-		w.Header().Set("Retry-After", "30")
+	if retryAfter, ok := map[string]string{
+		rateLimitedResponse: "30", rateLimitedNowResponse: "0", rateLimitedLongResponse: "3600",
+	}[body]; ok {
+		w.Header().Set("Retry-After", retryAfter)
 		w.WriteHeader(http.StatusTooManyRequests)
 		return
 	}
@@ -106,7 +114,11 @@ func newFakeSlackWorkspace(t *testing.T, responses map[string][]string) (*worksp
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	slackClient := slack.New("test-token", slack.OptionAPIURL(server.URL+"/"))
-	return workspaceBuilder(slackClient, nil, false), fake
+	botClient, err := client.NewBotClient(server.Client(), "test-token", server.URL+"/")
+	if err != nil {
+		t.Fatalf("NewBotClient: %v", err)
+	}
+	return workspaceBuilder(slackClient, nil, botClient, false), fake
 }
 
 func inviteArgs(t *testing.T, fields map[string]any) *structpb.Struct {
@@ -514,7 +526,7 @@ func TestInviteExternalUser_ErrorDropsResponseMessages(t *testing.T) {
 }
 
 func TestInviteExternalUser_NilClient(t *testing.T) {
-	ws := workspaceBuilder(nil, nil, false)
+	ws := workspaceBuilder(nil, nil, nil, false)
 	_, _, err := ws.inviteExternalUserToChannel(context.Background(), inviteArgs(t, map[string]any{
 		channelIDKey: "C0123",
 		emailKey:     "person@example.com",
@@ -539,25 +551,41 @@ func (r *recordingRegistry) RegisterAction(ctx context.Context, _ string, schema
 	return r.Register(ctx, schema, handler)
 }
 
-func TestWorkspaceResourceActions_RegistersInvite(t *testing.T) {
+func assertSlackConnectSchemas(t *testing.T, schemas []*v2.BatonActionSchema) {
+	t.Helper()
+	var got []string
+	for _, schema := range schemas {
+		got = append(got, schema.GetName())
+	}
+	slices.Sort(got)
+	want := []string{
+		"approve_slack_connect_invite",
+		"decline_slack_connect_invite",
+		"invite_external_user_to_channel",
+		"list_slack_connect_invites",
+		"remove_user_from_channel",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("workspace actions = %v, want %v", got, want)
+	}
+}
+
+func TestWorkspaceResourceActions_RegistersActions(t *testing.T) {
 	registry := &recordingRegistry{}
-	if err := workspaceBuilder(nil, nil, false).ResourceActions(context.Background(), registry); err != nil {
+	if err := workspaceBuilder(nil, nil, nil, false).ResourceActions(context.Background(), registry); err != nil {
 		t.Fatalf("ResourceActions: %v", err)
 	}
-	if len(registry.schemas) != 1 {
-		t.Fatalf("registered %d schemas, want 1", len(registry.schemas))
+	assertSlackConnectSchemas(t, registry.schemas)
+	for i, schema := range registry.schemas {
+		if registry.handlers[i] == nil {
+			t.Errorf("%s: handler is nil", schema.GetName())
+		}
+		gotTypes := schema.GetActionType()
+		if len(gotTypes) != 1 || gotTypes[0] != v2.ActionType_ACTION_TYPE_DYNAMIC {
+			t.Errorf("%s: action types = %v, want [ACTION_TYPE_DYNAMIC]", schema.GetName(), gotTypes)
+		}
 	}
 	schema := registry.schemas[0]
-	if schema.GetName() != ActionInviteExternalUserToChannel {
-		t.Errorf("schema name = %q, want %q", schema.GetName(), ActionInviteExternalUserToChannel)
-	}
-	if registry.handlers[0] == nil {
-		t.Error("handler is nil")
-	}
-	gotTypes := schema.GetActionType()
-	if len(gotTypes) != 1 || gotTypes[0] != v2.ActionType_ACTION_TYPE_DYNAMIC {
-		t.Errorf("action types = %v, want [ACTION_TYPE_DYNAMIC]", gotTypes)
-	}
 	// Only AT_LEAST_ONE is declared. "Not both" lives in the handler, because
 	// the SDK counts "" as present and C1 sends "" for a blank mapped field.
 	constraints := schema.GetConstraints()
@@ -581,7 +609,7 @@ func TestWorkspaceResourceActions_NilClientWithSDKRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTypeRegistry: %v", err)
 	}
-	if err := workspaceBuilder(nil, nil, false).ResourceActions(ctx, registry); err != nil {
+	if err := workspaceBuilder(nil, nil, nil, false).ResourceActions(ctx, registry); err != nil {
 		t.Fatalf("ResourceActions: %v", err)
 	}
 
@@ -589,11 +617,11 @@ func TestWorkspaceResourceActions_NilClientWithSDKRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListActionSchemas: %v", err)
 	}
-	if len(schemas) != 1 || schemas[0].GetName() != ActionInviteExternalUserToChannel {
-		t.Fatalf("workspace action schemas = %v, want only %s", schemas, ActionInviteExternalUserToChannel)
-	}
-	if got := schemas[0].GetResourceTypeId(); got != resourceTypeWorkspace.Id {
-		t.Errorf("schema resource type = %q, want %q", got, resourceTypeWorkspace.Id)
+	assertSlackConnectSchemas(t, schemas)
+	for _, schema := range schemas {
+		if got := schema.GetResourceTypeId(); got != resourceTypeWorkspace.Id {
+			t.Errorf("%s: schema resource type = %q, want %q", schema.GetName(), got, resourceTypeWorkspace.Id)
+		}
 	}
 }
 

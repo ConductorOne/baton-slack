@@ -1,0 +1,2437 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Slack API (baton-slack connector surface)",
+    "version": "1.0.0",
+    "description": "Only the endpoints baton-slack calls, and only the fields it decodes. Request sites: pkg/connector/client for the connector's own clients, and the calls in pkg/connector that go through github.com/slack-go/slack. Shapes come from Slack's method and SCIM reference pages at https://docs.slack.dev (accessed 2026-12-23), linked per operation. A field is required only where those pages or a test payload show it.\n\nWeb API methods are all sent as POST with a form body. Slack's pages give GET for some of them (users.info, users.list, usergroups.list, usergroups.users.list, conversations.members, conversations.declineSharedInvite); the spec records what the connector sends. Slack answers 200 with `ok: false` and an `error` code on failure. SCIM uses JSON bodies and HTTP status codes.\n\nThe `base-url` setting replaces the Web API server for slack-go and BotClient calls. It does not change the SCIM server or the host used by Client."
+  },
+  "servers": [
+    {
+      "url": "https://slack.com/api",
+      "description": "Commercial Web API."
+    },
+    {
+      "url": "https://api.slack-gov.com/api",
+      "description": "GovSlack Web API (`gov-env`)."
+    }
+  ],
+  "tags": [
+    {
+      "name": "Users",
+      "description": "Users and the token check."
+    },
+    {
+      "name": "Workspaces",
+      "description": "Workspaces the app is approved for."
+    },
+    {
+      "name": "User groups",
+      "description": "User groups and their members."
+    },
+    {
+      "name": "Channels",
+      "description": "Channel membership, for the remove_user_from_channel action."
+    },
+    {
+      "name": "Slack Connect",
+      "description": "Slack Connect invitations."
+    },
+    {
+      "name": "SCIM",
+      "description": "Users and IDP groups, with a Business+ token."
+    }
+  ],
+  "paths": {
+    "/auth.test": {
+      "post": {
+        "operationId": "authTest",
+        "tags": [
+          "Users"
+        ],
+        "summary": "Check the bot token",
+        "description": "Called through slack-go, which sends the bot token as the form field `token`, not as a header. Called by Validate in pkg/connector/connector.go to find the token's own user.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/auth.test"
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Bot token. slack-go sends it as this form field instead of a header."
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SlackEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "user_id": {
+                          "type": "string",
+                          "description": "Read by Validate and passed to users.info."
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "team": {
+                          "type": "string"
+                        },
+                        "user": {
+                          "type": "string"
+                        },
+                        "team_id": {
+                          "type": "string"
+                        },
+                        "enterprise_id": {
+                          "type": "string",
+                          "description": "Only for a workspace in an Enterprise organization."
+                        },
+                        "bot_id": {
+                          "type": "string",
+                          "description": "Only for a bot token."
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/users.info": {
+      "post": {
+        "operationId": "getUserInfo",
+        "tags": [
+          "Users"
+        ],
+        "summary": "Get one user",
+        "description": "Called through slack-go, which sends the bot token as the form field `token`, not as a header. Called by Validate, and by the user syncer once per SCIM user when a Business+ token is set. pkg/connector/client also has GetUserInfo for this method, which nothing calls.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/users.info"
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Bot token. slack-go sends it as this form field instead of a header."
+                  },
+                  "user": {
+                    "type": "string"
+                  },
+                  "include_locale": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "slack-go always sends true; without it Slack omits `locale`."
+                  }
+                },
+                "required": [
+                  "token",
+                  "user"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SlackEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "user": {
+                          "$ref": "#/components/schemas/User"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/users.list": {
+      "post": {
+        "operationId": "listUsers",
+        "tags": [
+          "Users"
+        ],
+        "summary": "List the users of a workspace",
+        "description": "Two callers with different requests.\n\nThrough slack-go (no Business+ token; pkg/connector/user.go and workspace.go): the token is a form field, and `limit`, `presence`, `include_locale`, `team_id` and `cursor` are always sent, with an empty `cursor` on the first page. slack-go reads every page itself.\n\nThrough Client.GetUsers in pkg/connector/client/slack.go (Business+ token set; workspace.go): the bot token is a Bearer header, and only `team_id` and a non-empty `cursor` are sent. Without `limit` Slack tries to return the whole list. This caller ignores the base URL override, and its GovSlack host is https://slack-gov.com.\n\nPagination: `response_metadata.next_cursor` -> `cursor`; an empty value ends it.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/users.list"
+        },
+        "security": [
+          {
+            "botToken": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Bot token. slack-go caller only; Client.GetUsers sends a Bearer header."
+                  },
+                  "team_id": {
+                    "type": "string",
+                    "description": "Slack ignores it for a workspace token and requires it for an organization token."
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "`response_metadata.next_cursor` of the previous page. Omitted on the first page."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "default": 200,
+                    "description": "slack-go caller only."
+                  },
+                  "include_locale": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "slack-go caller only."
+                  },
+                  "presence": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "slack-go caller only. Slack no longer lists it as an argument."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SlackEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "members": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/User"
+                          }
+                        },
+                        "response_metadata": {
+                          "$ref": "#/components/schemas/CursorMetadata"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "servers": [
+          {
+            "url": "https://slack.com/api",
+            "description": "Commercial, both callers."
+          },
+          {
+            "url": "https://api.slack-gov.com/api",
+            "description": "GovSlack, slack-go caller."
+          },
+          {
+            "url": "https://slack-gov.com/api",
+            "description": "GovSlack, Client.GetUsers."
+          }
+        ]
+      }
+    },
+    "/auth.teams.list": {
+      "post": {
+        "operationId": "listAuthTeams",
+        "tags": [
+          "Workspaces"
+        ],
+        "summary": "List the workspaces the app is approved for",
+        "description": "Called through slack-go, which sends the bot token as the form field `token`, not as a header. Called by the workspace syncer in pkg/connector/workspace.go. Neither `limit` nor `include_icon` is sent, so Slack's default page of 100 applies and icons are not returned. pkg/connector/client also has GetAuthTeamsList for this method, which nothing calls.\n\nPagination: `response_metadata.next_cursor` -> `cursor`; an empty value ends it.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/auth.teams.list"
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Bot token. slack-go sends it as this form field instead of a header."
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "`response_metadata.next_cursor` of the previous page. Omitted on the first page."
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SlackEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "teams": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Team"
+                          }
+                        },
+                        "response_metadata": {
+                          "$ref": "#/components/schemas/CursorMetadata"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/usergroups.list": {
+      "post": {
+        "operationId": "listUserGroups",
+        "tags": [
+          "User groups"
+        ],
+        "summary": "List the user groups of a workspace",
+        "description": "Called through slack-go, which sends the bot token as the form field `token`, not as a header. Called by pkg/connector/user_group.go. `include_count`, `include_disabled` and `include_users` are not sent, so disabled groups and the members of each group are not returned. Not paginated.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/usergroups.list"
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Bot token. slack-go sends it as this form field instead of a header."
+                  },
+                  "team_id": {
+                    "type": "string",
+                    "description": "Omitted when empty."
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SlackEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "usergroups": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/UserGroup"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/usergroups.users.list": {
+      "post": {
+        "operationId": "listUserGroupMembers",
+        "tags": [
+          "User groups"
+        ],
+        "summary": "List the members of a user group",
+        "description": "Called through slack-go, which sends the bot token as the form field `token`, not as a header. Called by pkg/connector/user_group.go. Not paginated by Slack: the connector slices the answer itself and calls again for each slice.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/usergroups.users.list"
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Bot token. slack-go sends it as this form field instead of a header."
+                  },
+                  "usergroup": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token",
+                  "usergroup"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SlackEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "users": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "User IDs."
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/conversations.inviteShared": {
+      "post": {
+        "operationId": "inviteShared",
+        "tags": [
+          "Slack Connect"
+        ],
+        "summary": "Send a Slack Connect invitation",
+        "description": "Called through slack-go, which sends the bot token as the form field `token`, not as a header. Called by the invite_external_user_to_channel action. Exactly one of `emails` and `user_ids` is sent, with one value. Needs conversations.connect:write.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/conversations.inviteShared"
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Bot token. slack-go sends it as this form field instead of a header."
+                  },
+                  "channel": {
+                    "type": "string",
+                    "description": "Channel ID."
+                  },
+                  "emails": {
+                    "type": "string",
+                    "description": "One email address. Slack documents an array; slack-go sends it comma-joined."
+                  },
+                  "user_ids": {
+                    "type": "string",
+                    "description": "One user ID. Slack documents an array; slack-go sends it comma-joined."
+                  },
+                  "external_limited": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Always sent."
+                  }
+                },
+                "required": [
+                  "token",
+                  "channel",
+                  "external_limited"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SlackEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "invite_id": {
+                          "type": "string"
+                        },
+                        "is_legacy_shared_channel": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/conversations.join": {
+      "post": {
+        "operationId": "joinConversation",
+        "tags": [
+          "Slack Connect"
+        ],
+        "summary": "Join a public channel",
+        "description": "Called through slack-go, which sends the bot token as the form field `token`, not as a header. Called only after conversations.inviteShared answers `not_in_channel`. On success the connector reads nothing but `ok`, so the returned channel is not modelled. Needs channels:join.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/conversations.join"
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Bot token. slack-go sends it as this form field instead of a header."
+                  },
+                  "channel": {
+                    "type": "string",
+                    "description": "Channel ID."
+                  }
+                },
+                "required": [
+                  "token",
+                  "channel"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlackEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/conversations.approveSharedInvite": {
+      "post": {
+        "operationId": "approveSharedInvite",
+        "tags": [
+          "Slack Connect"
+        ],
+        "summary": "Approve an accepted invitation",
+        "description": "Needs conversations.connect:manage. Called through BotClient in pkg/connector/client/bot_client.go, with the bot token as a Bearer header. The action treats `already_approved` as success.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/conversations.approveSharedInvite"
+        },
+        "security": [
+          {
+            "botToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "invite_id": {
+                    "type": "string"
+                  },
+                  "target_team": {
+                    "type": "string",
+                    "description": "Workspace or organization ID of the other party. Omitted when empty."
+                  }
+                },
+                "required": [
+                  "invite_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlackEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/conversations.declineSharedInvite": {
+      "post": {
+        "operationId": "declineSharedInvite",
+        "tags": [
+          "Slack Connect"
+        ],
+        "summary": "Decline an accepted invitation",
+        "description": "Needs conversations.connect:manage. Called through BotClient in pkg/connector/client/bot_client.go, with the bot token as a Bearer header. The action fails on `approval_inactive` and `inactive_invite`: Slack says such an invitation may have expired or been declined or revoked, and does not say what it answers for an approved one.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/conversations.declineSharedInvite"
+        },
+        "security": [
+          {
+            "botToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "invite_id": {
+                    "type": "string"
+                  },
+                  "target_team": {
+                    "type": "string",
+                    "description": "Workspace or organization ID of the other party. Omitted when empty."
+                  }
+                },
+                "required": [
+                  "invite_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlackEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/conversations.listConnectInvites": {
+      "post": {
+        "operationId": "listConnectInvites",
+        "tags": [
+          "Slack Connect"
+        ],
+        "summary": "List pending invitations",
+        "description": "Needs conversations.connect:manage. Rate limited to about one call a minute. Called through BotClient in pkg/connector/client/bot_client.go, with the bot token as a Bearer header.\n\nPagination: `response_metadata.next_cursor` -> `cursor`; an empty value ends it.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/conversations.listConnectInvites"
+        },
+        "security": [
+          {
+            "botToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "default": 500,
+                    "minimum": 1,
+                    "maximum": 500,
+                    "description": "Always sent as 500, Slack's maximum."
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "`response_metadata.next_cursor` of the previous page. Omitted on the first page."
+                  }
+                },
+                "required": [
+                  "count"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SlackEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "invites": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ConnectInvite"
+                          }
+                        },
+                        "response_metadata": {
+                          "$ref": "#/components/schemas/CursorMetadata"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/conversations.kick": {
+      "post": {
+        "operationId": "kickUser",
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Remove a user from a channel",
+        "description": "Needs channels:manage for public channels and groups:write for private ones. Called through BotClient in pkg/connector/client/bot_client.go, with the bot token as a Bearer header.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/conversations.kick"
+        },
+        "security": [
+          {
+            "botToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "channel": {
+                    "type": "string",
+                    "description": "Channel ID."
+                  },
+                  "user": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "channel",
+                  "user"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SlackEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "errors": {
+                          "description": "Slack's example is an empty object. The connector fails when it is anything but absent, null, `{}` or `[]`. Slack does not document its contents."
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/conversations.members": {
+      "post": {
+        "operationId": "listChannelMembers",
+        "tags": [
+          "Channels"
+        ],
+        "summary": "List the members of a channel",
+        "description": "Confirms that a person is gone after conversations.kick answers `not_in_channel`. Needs channels:read for public channels and groups:read for private ones. Called through BotClient in pkg/connector/client/bot_client.go, with the bot token as a Bearer header.\n\nPagination: `response_metadata.next_cursor` -> `cursor`; an empty value ends it.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/methods/conversations.members"
+        },
+        "security": [
+          {
+            "botToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "channel": {
+                    "type": "string",
+                    "description": "Channel ID."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "default": 999,
+                    "description": "Always sent as 999. Slack wants a value under 1000."
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "description": "`response_metadata.next_cursor` of the previous page. Omitted on the first page."
+                  }
+                },
+                "required": [
+                  "channel",
+                  "limit"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Slack answers 200 for failures too: check `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SlackEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "members": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "User IDs."
+                        },
+                        "response_metadata": {
+                          "$ref": "#/components/schemas/CursorMetadata"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/Groups": {
+      "servers": [
+        {
+          "url": "https://api.slack.com/scim/v2",
+          "description": "Commercial."
+        },
+        {
+          "url": "https://api.slack-gov.com/scim/v1",
+          "description": "GovSlack. The connector uses SCIM v1 there."
+        }
+      ],
+      "get": {
+        "operationId": "listScimGroups",
+        "tags": [
+          "SCIM"
+        ],
+        "summary": "List IDP groups",
+        "description": "Client.ListIDPGroups in pkg/connector/client/slack.go.\n\nPagination: 1-based `startIndex`; the next page starts at startIndex + count, until `totalResults` is reached.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/scim-api#get-groups-2"
+        },
+        "security": [
+          {
+            "businessPlusToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "startIndex",
+            "in": "query",
+            "required": true,
+            "description": "Always sent.",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": true,
+            "description": "Always sent: the SDK's page size, or 100.",
+            "schema": {
+              "type": "integer",
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "Resources": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ScimGroup"
+                      }
+                    },
+                    "totalResults": {
+                      "type": "integer"
+                    },
+                    "itemsPerPage": {
+                      "type": "integer"
+                    },
+                    "startIndex": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/ScimError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/Groups/{group_id}": {
+      "servers": [
+        {
+          "url": "https://api.slack.com/scim/v2",
+          "description": "Commercial."
+        },
+        {
+          "url": "https://api.slack-gov.com/scim/v1",
+          "description": "GovSlack. The connector uses SCIM v1 there."
+        }
+      ],
+      "parameters": [
+        {
+          "name": "group_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getScimGroup",
+        "tags": [
+          "SCIM"
+        ],
+        "summary": "Get one IDP group",
+        "description": "Client.GetIDPGroup. Also read before every membership change.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/scim-api#get-groups-id-2"
+        },
+        "security": [
+          {
+            "businessPlusToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimGroup"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/ScimError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchScimGroup",
+        "tags": [
+          "SCIM"
+        ],
+        "summary": "Add or remove a group member",
+        "description": "Client.AddUserToGroup and Client.RemoveUserFromGroup. Add sends every existing member plus the new one; remove sends only the person to remove. Not reached on GovSlack: the group syncer refuses Grant and Revoke there. The answer is decoded and then ignored.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/scim-api#patch-groups-id-2"
+        },
+        "security": [
+          {
+            "businessPlusToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schemas": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "const": "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+                    }
+                  },
+                  "Operations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "enum": [
+                            "add",
+                            "remove"
+                          ]
+                        },
+                        "path": {
+                          "type": "string",
+                          "const": "members"
+                        },
+                        "value": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "description": "User ID."
+                              }
+                            },
+                            "required": [
+                              "value"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "path",
+                        "value"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "schemas",
+                  "Operations"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimGroup"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/ScimError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/Users": {
+      "servers": [
+        {
+          "url": "https://api.slack.com/scim/v2",
+          "description": "Commercial."
+        },
+        {
+          "url": "https://api.slack-gov.com/scim/v1",
+          "description": "GovSlack. The connector uses SCIM v1 there."
+        }
+      ],
+      "get": {
+        "operationId": "listScimUsers",
+        "tags": [
+          "SCIM"
+        ],
+        "summary": "List users",
+        "description": "Client.ListIDPUsers in pkg/connector/client/slack.go.\n\nPagination: 1-based `startIndex`; the next page starts at startIndex + count, until `totalResults` is reached.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/scim-api#get-users-2"
+        },
+        "security": [
+          {
+            "businessPlusToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "startIndex",
+            "in": "query",
+            "required": true,
+            "description": "Always sent.",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": true,
+            "description": "Always sent as 100.",
+            "schema": {
+              "type": "integer",
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "Resources": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ScimUser"
+                      }
+                    },
+                    "totalResults": {
+                      "type": "integer"
+                    },
+                    "itemsPerPage": {
+                      "type": "integer"
+                    },
+                    "startIndex": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/ScimError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/Users/{user_id}": {
+      "servers": [
+        {
+          "url": "https://api.slack.com/scim/v2",
+          "description": "Commercial."
+        },
+        {
+          "url": "https://api.slack-gov.com/scim/v1",
+          "description": "GovSlack. The connector uses SCIM v1 there."
+        }
+      ],
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "disableScimUser",
+        "tags": [
+          "SCIM"
+        ],
+        "summary": "Deactivate a user",
+        "description": "Client.DisableUser. Slack deactivates the user and does not delete the record.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/scim-api#delete-users-id-2"
+        },
+        "security": [
+          {
+            "businessPlusToken": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deactivated. No body."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/ScimError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "enableScimUser",
+        "tags": [
+          "SCIM"
+        ],
+        "summary": "Reactivate a user",
+        "description": "Client.EnableUser sets `active` to true. The answer is ignored.",
+        "externalDocs": {
+          "url": "https://docs.slack.dev/reference/scim-api#patch-users-id-2"
+        },
+        "security": [
+          {
+            "businessPlusToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schemas": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "const": "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+                    }
+                  },
+                  "Operations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "const": "replace"
+                        },
+                        "path": {
+                          "type": "string",
+                          "const": "active"
+                        },
+                        "value": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "path",
+                        "value"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "schemas",
+                  "Operations"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimUser"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/ScimError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "botToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Bot token as a Bearer header. Used by the connector's own clients."
+      },
+      "businessPlusToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "User token with the `admin` scope (`business-plus-token`). Required by every SCIM call."
+      }
+    },
+    "responses": {
+      "RateLimited": {
+        "description": "Rate limited.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "ScimError": {
+        "description": "SCIM error.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ScimError"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "SlackEnvelope": {
+        "type": "object",
+        "description": "Fields shared by every Web API answer.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "Slack error code, when `ok` is false."
+          },
+          "needed": {
+            "type": "string",
+            "description": "Scope that a `missing_scope` error asks for."
+          },
+          "provided": {
+            "type": "string",
+            "description": "Scopes the token has, on a `missing_scope` error."
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "CursorMetadata": {
+        "type": "object",
+        "properties": {
+          "next_cursor": {
+            "type": "string",
+            "description": "Empty or absent on the last page."
+          }
+        }
+      },
+      "User": {
+        "type": "object",
+        "description": "A Slack user. Slack says any field may be absent, null or empty depending on the workspace, so only `id` is required.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Resource ID of the user."
+          },
+          "team_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "real_name": {
+            "type": "string"
+          },
+          "tz_label": {
+            "type": "string"
+          },
+          "presence": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "two_factor_type": {
+            "type": "string"
+          },
+          "tz": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tz_offset": {
+            "type": "integer"
+          },
+          "is_bot": {
+            "type": "boolean"
+          },
+          "is_admin": {
+            "type": "boolean"
+          },
+          "is_owner": {
+            "type": "boolean"
+          },
+          "is_primary_owner": {
+            "type": "boolean"
+          },
+          "is_restricted": {
+            "type": "boolean"
+          },
+          "is_ultra_restricted": {
+            "type": "boolean"
+          },
+          "is_stranger": {
+            "type": "boolean"
+          },
+          "is_app_user": {
+            "type": "boolean"
+          },
+          "is_invited_user": {
+            "type": "boolean",
+            "description": "Present, and true, only until an invited person signs in."
+          },
+          "has_2fa": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Slack shows it only to an admin's token."
+          },
+          "has_files": {
+            "type": "boolean"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/UserProfile"
+          },
+          "enterprise_user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "enterprise_id": {
+                "type": "string"
+              },
+              "enterprise_name": {
+                "type": "string"
+              },
+              "is_admin": {
+                "type": "boolean"
+              },
+              "is_owner": {
+                "type": "boolean"
+              },
+              "is_primary_owner": {
+                "type": "boolean"
+              },
+              "teams": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "UserProfile": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "real_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "real_name_normalized": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_name_normalized": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pronouns": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "avatar_hash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needs the users:read.email scope."
+          },
+          "skype": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_emoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_text_canonical": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_24": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_32": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_48": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_72": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_192": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_512": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_1024": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_original": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bot_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "api_app_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "huddle_state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guest_invited_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "team": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_custom_image": {
+            "type": "boolean"
+          },
+          "always_active": {
+            "type": "boolean"
+          },
+          "status_expiration": {
+            "type": "integer"
+          },
+          "huddle_state_expiration_ts": {
+            "type": "integer"
+          },
+          "status_emoji_display_info": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "emoji_name": {
+                  "type": "string"
+                },
+                "display_alias": {
+                  "type": "string"
+                },
+                "display_url": {
+                  "type": "string"
+                },
+                "unicode": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "fields": {
+            "description": "Custom profile fields by field ID. slack-go also accepts an empty array here.",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "alt": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "array",
+                "maxItems": 0,
+                "items": {}
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Team": {
+        "type": "object",
+        "description": "Slack's example shows only `id` and `name`. The other fields are inferred from slack-go's struct.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Resource ID of the workspace."
+          },
+          "name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "enterprise_id": {
+            "type": "string"
+          },
+          "enterprise_name": {
+            "type": "string"
+          },
+          "icon": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "image_36": {
+                "type": "string"
+              },
+              "image_48": {
+                "type": "string"
+              },
+              "image_72": {
+                "type": "string"
+              },
+              "image_132": {
+                "type": "string"
+              },
+              "image_230": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "UserGroup": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Resource ID of the user group."
+          },
+          "team_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "auto_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deleted_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_usergroup": {
+            "type": "boolean"
+          },
+          "is_external": {
+            "type": "boolean"
+          },
+          "date_create": {
+            "type": "integer"
+          },
+          "date_update": {
+            "type": "integer"
+          },
+          "date_delete": {
+            "type": "integer"
+          },
+          "user_count": {
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Slack's example shows a string. Returned only with `include_count`, which is not sent."
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Returned only with `include_users`, which is not sent."
+          },
+          "prefs": {
+            "type": "object",
+            "properties": {
+              "channels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "handle"
+        ]
+      },
+      "ConnectInvite": {
+        "type": "object",
+        "description": "A pending invitation. The connector reads the nested form that Slack documents and falls back to the flat fields. The flat form is not in Slack's reference page, so nothing here is required.",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "description": "`outgoing` or `incoming` in Slack's example. Slack gives no full list."
+          },
+          "status": {
+            "type": "string",
+            "description": "`sent` in Slack's example. Slack gives no full list."
+          },
+          "invite": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "recipient_email": {
+                "type": "string",
+                "description": "Not in Slack's reference example; taken from Slack's SDK types."
+              },
+              "recipient_user_id": {
+                "type": "string",
+                "description": "Not in Slack's reference example; taken from Slack's SDK types."
+              },
+              "inviting_team": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "channel": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            }
+          },
+          "acceptances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "approval_status": {
+                  "type": "string",
+                  "description": "`pending_approval` in Slack's example. Slack gives no full list."
+                },
+                "accepting_team": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "Flat form of `invite.id`."
+          },
+          "recipient_user_id": {
+            "type": "string",
+            "description": "Flat form of `invite.recipient_user_id`."
+          },
+          "inviting_team": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "description": "Flat form of `invite.inviting_team`."
+          },
+          "invite_payload": {
+            "type": "object",
+            "description": "Flat form of `channel`.",
+            "properties": {
+              "channel": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ScimMeta": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          }
+        }
+      },
+      "ScimGroup": {
+        "type": "object",
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "Resource ID of the IDP group."
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ScimMeta"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "description": "User ID."
+                },
+                "display": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "members"
+        ]
+      },
+      "ScimUser": {
+        "type": "object",
+        "description": "`photos` and the Slack profile extension are returned by Slack but not read by the connector.",
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "Resource ID of the user."
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ScimMeta"
+          },
+          "userName": {
+            "type": "string"
+          },
+          "nickName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profileUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "userType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preferredLanguage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "object",
+            "properties": {
+              "givenName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "familyName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "honorificPrefix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "primary": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "primary": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "streetAddress": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "locality": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "postalCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "phoneNumbers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "type": {
+                  "type": "string"
+                },
+                "primary": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "description": "Group ID."
+                },
+                "display": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User": {
+            "type": "object",
+            "properties": {
+              "employeeNumber": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "costCenter": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "organization": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "division": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "department": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "manager": {
+                "type": "object",
+                "properties": {
+                  "managerId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "userName"
+        ]
+      },
+      "ScimError": {
+        "type": "object",
+        "description": "SCIM v2 error, as in Slack's example.",
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

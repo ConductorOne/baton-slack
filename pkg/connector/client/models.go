@@ -1,6 +1,10 @@
 package client
 
-import "github.com/slack-go/slack"
+import (
+	"cmp"
+
+	"github.com/slack-go/slack"
+)
 
 type BaseResponse struct {
 	Ok       bool   `json:"ok"`
@@ -171,4 +175,48 @@ type ScimOperate struct {
 
 type UserID struct {
 	Value string `json:"value"`
+}
+
+// ConnectInvite is a pending Slack Connect channel invite, sent or received.
+type ConnectInvite struct {
+	Direction string `json:"direction"`
+	Status    string `json:"status"`
+
+	// Slack's reference nests these under invite and channel. Its SDK response
+	// types also list them at this level, so normalize fills the nested ones.
+	ID              string `json:"id"`
+	RecipientUserID string `json:"recipient_user_id"`
+	InvitingTeam    struct {
+		ID string `json:"id"`
+	} `json:"inviting_team"`
+	InvitePayload struct {
+		Channel struct {
+			ID string `json:"id"`
+		} `json:"channel"`
+	} `json:"invite_payload"`
+
+	Invite struct {
+		ID              string `json:"id"`
+		RecipientEmail  string `json:"recipient_email"`
+		RecipientUserID string `json:"recipient_user_id"`
+		InvitingTeam    struct {
+			ID string `json:"id"`
+		} `json:"inviting_team"`
+	} `json:"invite"`
+	Channel struct {
+		ID string `json:"id"`
+	} `json:"channel"`
+	Acceptances []struct {
+		ApprovalStatus string `json:"approval_status"`
+		AcceptingTeam  struct {
+			ID string `json:"id"`
+		} `json:"accepting_team"`
+	} `json:"acceptances"`
+}
+
+func (i *ConnectInvite) normalize() {
+	i.Invite.ID = cmp.Or(i.Invite.ID, i.ID)
+	i.Invite.RecipientUserID = cmp.Or(i.Invite.RecipientUserID, i.RecipientUserID)
+	i.Invite.InvitingTeam.ID = cmp.Or(i.Invite.InvitingTeam.ID, i.InvitingTeam.ID)
+	i.Channel.ID = cmp.Or(i.Channel.ID, i.InvitePayload.Channel.ID)
 }
