@@ -108,5 +108,8 @@ func (b *BotClient) ListConnectInvites(ctx context.Context, cursor string) ([]Co
 	if err != nil {
 		return nil, "", ratelimitData, err
 	}
+	for i := range response.Invites {
+		response.Invites[i].normalize()
+	}
 	return response.Invites, response.ResponseMetadata.NextCursor, ratelimitData, nil
 }

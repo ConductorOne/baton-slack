@@ -90,20 +90,21 @@ The `approve_slack_connect_invite`, `decline_slack_connect_invite`, and `list_sl
 
 Before you use them:
 
-- The workspace must be on a paid Slack plan.
-- Add the optional `conversations.connect:manage` bot token scope to the Slack app, then reinstall the app.
-- The Slack app must be installed by someone who may approve Slack Connect channels in your organization.
+- Approving and declining need a paid Slack plan.
+- Add the optional `conversations.connect:manage` bot token scope to the Slack app, then have a workspace owner or admin reinstall the app. Slack does not let anyone else install an app with this scope.
 
 How they behave:
 
 - An invitation can be approved only after the invited person accepts it.
 - `invite_id` comes from the invite action or the list action. Set `target_team`, the ID of the other workspace or organization, when Slack asks for it.
-- Approving an invitation that is already approved succeeds. So does declining one that was already declined, has expired, or was revoked. An unknown invite ID fails.
+- Approving an invitation again succeeds when Slack reports it as already approved. If Slack reports only that the invitation is no longer valid, the action fails, so check the channel in Slack.
+- Declining an invitation that is no longer active succeeds and changes nothing. If the invitation may have been approved earlier, check the channel in Slack.
+- An unknown invite ID fails.
 - `invites_json` is a JSON array with one object per invitation, including the invite ID, channel ID, direction, status, and recipient. It can contain the recipient's email address.
-- The list does not include invitations to direct messages. Slack allows about one list request per minute, so do not run the action often.
+- The list does not include invitations to direct messages. Slack allows about one list request per minute, so do not run the action often. With more than 500 pending invitations it needs several requests and may fail on that limit.
 
 <Note>
-**An invitation that nobody has accepted cannot be canceled.** Slack offers no way for an app to do this. The invitation stays open until it expires.
+**These actions cannot cancel an invitation that nobody has accepted.** Revoke it in Slack, or let it expire.
 </Note>
 
 #### Removing a person from a channel

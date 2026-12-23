@@ -98,8 +98,8 @@ func TestInviteDecision_SlackErrors(t *testing.T) {
 		message   string
 	}{
 		{"approve twice", methodApprove, approve, "already_approved", codes.OK, "already approved"},
-		{"approve no longer valid", methodApprove, approve, "invalid_action", codes.FailedPrecondition, "can no longer be approved"},
-		{"approve inactive", methodApprove, approve, "approval_inactive", codes.FailedPrecondition, "can no longer be approved"},
+		{"approve no longer valid", methodApprove, approve, "invalid_action", codes.FailedPrecondition, "no longer waiting for a decision"},
+		{"approve inactive", methodApprove, approve, "approval_inactive", codes.FailedPrecondition, "no longer waiting for a decision"},
 		{"approve unknown ID", methodApprove, approve, "invite_not_found", codes.NotFound, "Check the invite ID"},
 		{"approve not accepted yet", methodApprove, approve, "approval_not_found", codes.NotFound, "may not have accepted"},
 		{"approve needs target team", methodApprove, approve, "missing_target_team", codes.InvalidArgument, "target_team"},
@@ -162,7 +162,8 @@ func TestSlackConnectActions_NilClients(t *testing.T) {
 }
 
 // Shaped like the example in Slack's conversations.listConnectInvites
-// reference, trimmed to the fields around the ones the connector reads.
+// reference. recipient_email is not in that example; it comes from the response
+// types in Slack's own SDKs.
 const listPageOne = `{"ok": true, "invites": [{
 	"direction": "outgoing", "status": "sent", "date_last_updated": 1622591318, "invite_type": "channel",
 	"invite": {"id": "I0001", "date_created": 1622591287, "date_invalid": 1623800887,
@@ -209,6 +210,20 @@ func TestListSlackConnectInvites_MergesPages(t *testing.T) {
 		first.RecipientEmail != "person@example.com" || first.InvitingTeamID != "T0001" ||
 		!slices.Equal(first.Acceptances, []inviteAcceptance{{AcceptingTeamID: "T0002", ApprovalStatus: "pending_approval"}}) {
 		t.Errorf("first invite = %+v", first)
+	}
+}
+
+// Slack's SDK response types also show these fields outside invite and channel.
+func TestListSlackConnectInvites_FlatFields(t *testing.T) {
+	ws, _ := newFakeSlackWorkspace(t, map[string][]string{methodList: {`{"ok": true, "invites": [{
+		"id": "I0001", "recipient_user_id": "U0456", "inviting_team": {"id": "T0001"},
+		"invite_payload": {"channel": {"id": "C0001"}}
+	}]}`}})
+	result, _, err := ws.listSlackConnectInvites(context.Background(), nil)
+	assertSuccess(t, result, err, map[string]string{invitesJSONKey: `"invite_id":"I0001","channel_id":"C0001"`})
+	raw, _ := actions.GetStringArg(result, invitesJSONKey)
+	if !strings.Contains(raw, `"recipient_user_id":"U0456","inviting_team_id":"T0001"`) {
+		t.Errorf("invites_json = %s", raw)
 	}
 }
 

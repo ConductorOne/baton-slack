@@ -19,7 +19,7 @@ Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more the p
   - users:read
   - users:read.email
   - conversations.connect:write (optional: only for the `invite_external_user_to_channel` action, which sends Slack Connect invitations; needs a paid Slack plan)
-  - conversations.connect:manage (optional: only for the actions that approve, decline and list Slack Connect invitations; needs a paid Slack plan)
+  - conversations.connect:manage (optional: only for the actions that approve, decline and list Slack Connect invitations; approve and decline need a paid Slack plan, and a workspace owner or admin must install the app)
   - channels:manage and groups:write (optional: only for the `remove_user_from_channel` action, for public and private channels)
 3. Install the app to your workspace.
 4. Use Bot User OAuth Token as token in `baton-slack`.
@@ -52,7 +52,7 @@ For provisioning you will need this scope.
   - `approve_slack_connect_invite` and `decline_slack_connect_invite` take `invite_id` and an optional `target_team`. Approval works only after the invited person accepts
   - `list_slack_connect_invites` takes no arguments. Slack allows about one call per minute
   - `remove_user_from_channel` takes `channel_id` and `user_id`, and the app must be in the channel. Slack does not document whether it works for people from another organization
-  - A sent invitation that nobody has accepted cannot be canceled; it stays open until it expires
+  - No action cancels a sent invitation that nobody has accepted. Revoke it in Slack, or let it expire
 
 To work with Business+ APIs use User OAuth Token passed as
 `--business-plus-token` along with the Bot User OAuth Token passed via `--token` flag.

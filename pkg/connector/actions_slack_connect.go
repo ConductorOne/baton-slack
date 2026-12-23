@@ -156,9 +156,9 @@ var approveSlackConnectInviteSchema = &v2.BatonActionSchema{
 	DisplayName: "Approve Slack Connect Invite",
 	Description: "Approve a Slack Connect invitation that the invited person has already accepted, so the channel becomes shared. " +
 		"An invitation that nobody has accepted yet cannot be approved. " +
-		"Approving one that your organization already approved succeeds. " +
+		"Approving one again succeeds when Slack reports it as already approved. " +
 		"Requirements: a paid Slack plan; the bot token has the conversations.connect:manage scope; " +
-		"and the Slack app was installed by someone who may approve Slack Connect channels.",
+		"and the Slack app was installed by a workspace owner or admin.",
 	Arguments:   inviteDecisionArguments("approve"),
 	ReturnTypes: inviteDecisionReturnTypes("True when the invitation is approved, now or earlier."),
 	ActionType:  []v2.ActionType{v2.ActionType_ACTION_TYPE_DYNAMIC},
@@ -168,10 +168,10 @@ var declineSlackConnectInviteSchema = &v2.BatonActionSchema{
 	Name:        ActionDeclineSlackConnectInvite,
 	DisplayName: "Decline Slack Connect Invite",
 	Description: "Decline a Slack Connect invitation that is waiting for approval. " +
-		"Slack has no way to cancel an invitation you sent that nobody has accepted yet; it stays open until it expires. " +
-		"Declining one that was already declined, has expired or was revoked succeeds. " +
+		"This action cannot cancel an invitation you sent that nobody has accepted yet; revoke that in Slack. " +
+		"Declining one that Slack reports as no longer active succeeds and changes nothing. " +
 		"Requirements: a paid Slack plan; the bot token has the conversations.connect:manage scope; " +
-		"and the Slack app was installed by someone who may manage Slack Connect invitations.",
+		"and the Slack app was installed by a workspace owner or admin.",
 	Arguments:   inviteDecisionArguments("decline"),
 	ReturnTypes: inviteDecisionReturnTypes("True when the invitation is declined or no longer active."),
 	ActionType:  []v2.ActionType{v2.ActionType_ACTION_TYPE_DYNAMIC},
@@ -464,7 +464,7 @@ func (o *workspaceResourceType) inviteExternalUserToChannel(
 	}
 
 	if o.client == nil {
-		return nil, nil, status.Error(codes.Internal, "baton-slack: Slack client is not initialized")
+		return nil, nil, errClientNotInitialized()
 	}
 
 	inviteeType := emailKey
@@ -639,7 +639,7 @@ func (o *workspaceResourceType) approveSlackConnectInvite(
 		return nil, annos, wrapped
 	}
 
-	ctxzap.Extract(ctx).Info("approved Slack Connect invitation", zap.String(inviteIDKey, inviteID))
+	ctxzap.Extract(ctx).Info("Slack Connect invitation is approved", zap.String(inviteIDKey, inviteID))
 	return inviteDecisionResult(inviteID, message), annos, nil
 }
 
@@ -665,14 +665,15 @@ func (o *workspaceResourceType) declineSlackConnectInvite(
 	switch code := slackErrorCode(err); {
 	case code == slackErrApprovalInactive || code == slackErrInactiveInvite:
 		message = fmt.Sprintf(
-			"Slack Connect invitation %s is no longer active: it was already declined, expired or was revoked. Nothing was changed.", inviteID)
+			"Slack Connect invitation %s is no longer active: it was probably declined, expired or revoked earlier. "+
+				"Nothing was changed. If it may have been approved earlier, check the channel in Slack.", inviteID)
 	case err != nil:
 		wrapped := client.WrapError(err, manageInvitesFailureMessage(
 			fmt.Sprintf("declining Slack Connect invitation %s", inviteID), code), &annos)
 		return nil, annos, wrapped
 	}
 
-	ctxzap.Extract(ctx).Info("declined Slack Connect invitation", zap.String(inviteIDKey, inviteID))
+	ctxzap.Extract(ctx).Info("Slack Connect invitation is declined or no longer active", zap.String(inviteIDKey, inviteID))
 	return inviteDecisionResult(inviteID, message), annos, nil
 }
 
@@ -785,7 +786,7 @@ func manageInvitesFailureMessage(operation string, slackCode string) string {
 	case "approval_not_found":
 		fix = "nothing is waiting for approval on this invitation. The invited person may not have accepted it yet"
 	case slackErrApprovalInactive, "invalid_action":
-		fix = "the invitation can no longer be approved. It may already be approved or declined, or it expired"
+		fix = "the invitation is no longer waiting for a decision. It may already be approved or declined, or it expired. Check it in Slack"
 	case "missing_target_team":
 		fix = "Slack needs target_team for this invitation. Set it to the workspace or organization ID of the other party"
 	}
