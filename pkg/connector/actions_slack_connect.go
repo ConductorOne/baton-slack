@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -44,6 +45,10 @@ const (
 	inviteIDsKey             = "invite_ids"
 	countKey                 = "count"
 	invitesJSONKey           = "invites_json"
+
+	// channelMembersPageSize is what Slack recommends; it must be under 1000.
+	// https://docs.slack.dev/reference/methods/conversations.members
+	channelMembersPageSize = 200
 
 	slackErrNotInChannel     = "not_in_channel"
 	slackErrAlreadyInChannel = "already_in_channel"
@@ -154,7 +159,7 @@ var inviteExternalUserToChannelSchema = &v2.BatonActionSchema{
 var approveSlackConnectInviteSchema = &v2.BatonActionSchema{
 	Name:        ActionApproveSlackConnectInvite,
 	DisplayName: "Approve Slack Connect Invite",
-	Description: "Approve a Slack Connect invitation that the invited person has already accepted, so the channel becomes shared. " +
+	Description: "Approve a Slack Connect invitation that the invited person has already accepted. " +
 		"An invitation that nobody has accepted yet cannot be approved. " +
 		"Approving one again succeeds when Slack reports it as already approved. " +
 		"Requirements: a paid Slack plan; the bot token has the conversations.connect:manage scope; " +
@@ -715,6 +720,7 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 	inviteIDs := []string{}
 	invites := []pendingInvite{}
 	cursor := ""
+	seen := map[string]bool{}
 	for {
 		page, nextCursor, ratelimitData, err := o.botClient.ListConnectInvites(ctx, cursor)
 		addRateLimit(&annos, ratelimitData)
@@ -748,9 +754,10 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 		if nextCursor == "" {
 			break
 		}
-		if nextCursor == cursor {
+		if seen[nextCursor] {
 			return nil, annos, status.Error(codes.Internal, "baton-slack: Slack returned the same page of Slack Connect invitations twice")
 		}
+		seen[nextCursor] = true
 		cursor = nextCursor
 	}
 
@@ -818,21 +825,22 @@ func (o *workspaceResourceType) removeUserFromChannel(
 	if strings.ContainsAny(userID, ", \t\r\n") {
 		return nil, nil, invalidArgument("user_id must be a single Slack user ID, such as U0123456789")
 	}
-	if o.client == nil {
+	if o.client == nil || o.botClient == nil {
 		return nil, nil, errClientNotInitialized()
 	}
 
 	var annos annotations.Annotations
 	message := fmt.Sprintf("The person was removed from channel %s.", channelID)
-	err := o.client.KickUserFromConversationContext(ctx, channelID, userID)
+	ratelimitData, err := o.botClient.KickUser(ctx, channelID, userID)
+	addRateLimit(&annos, ratelimitData)
 	switch code := slackErrorCode(err); {
 	case code == slackErrNotInChannel:
-		if err := o.requireAppInChannel(ctx, channelID, &annos); err != nil {
+		if err := o.requireUserNotInChannel(ctx, channelID, userID, &annos); err != nil {
 			return nil, annos, err
 		}
 		message = fmt.Sprintf("The person is not a member of channel %s. Nothing was changed.", channelID)
 	case err != nil:
-		wrapped := client.WrapError(withoutResponseMessages(err), removeUserFailureMessage(code, channelID), &annos)
+		wrapped := client.WrapError(err, removeUserFailureMessage(code, channelID), &annos)
 		return nil, annos, wrapped
 	}
 
@@ -844,21 +852,38 @@ func (o *workspaceResourceType) removeUserFromChannel(
 	), annos, nil
 }
 
-// requireAppInChannel tells the two meanings of not_in_channel apart. Slack
-// documents it on conversations.kick as "User was not in the channel", but
-// other methods use it for an app that is not in the channel. Reading that as
-// success would report access as removed when it was not.
-func (o *workspaceResourceType) requireAppInChannel(ctx context.Context, channelID string, annos *annotations.Annotations) error {
-	channel, err := o.client.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{ChannelID: channelID})
-	if err != nil {
-		return client.WrapError(err, fmt.Sprintf(
-			"baton-slack: Slack reported not_in_channel for channel %s, and checking whether the Slack app is a member failed", channelID), annos)
+// requireUserNotInChannel confirms a not_in_channel answer. Slack documents it on
+// conversations.kick as "User was not in the channel", but other methods use it
+// for an app that is not in the channel. Reading that as success would report
+// access as removed when it was not. It costs one call per 200 members, only
+// after a not_in_channel answer; Slack has no lookup for a single member.
+func (o *workspaceResourceType) requireUserNotInChannel(ctx context.Context, channelID string, userID string, annos *annotations.Annotations) error {
+	cursor := ""
+	seen := map[string]bool{}
+	for {
+		members, nextCursor, err := o.client.GetUsersInConversationContext(ctx, &slack.GetUsersInConversationParameters{
+			ChannelID: channelID,
+			Cursor:    cursor,
+			Limit:     channelMembersPageSize,
+		})
+		if err != nil {
+			return client.WrapError(withoutResponseMessages(err), fmt.Sprintf(
+				"baton-slack: Slack reported not_in_channel for channel %s, and reading the channel's members to confirm it failed", channelID), annos)
+		}
+		if slices.Contains(members, userID) {
+			return status.Errorf(codes.FailedPrecondition,
+				"baton-slack: nobody was removed from channel %s: Slack reported not_in_channel, but the person is still a member. "+
+					"Add the Slack app to the channel and try again, or remove the person in Slack", channelID)
+		}
+		if nextCursor == "" {
+			return nil
+		}
+		if seen[nextCursor] {
+			return status.Error(codes.Internal, "baton-slack: Slack returned the same page of channel members twice")
+		}
+		seen[nextCursor] = true
+		cursor = nextCursor
 	}
-	if !channel.IsMember {
-		return status.Errorf(codes.FailedPrecondition,
-			"baton-slack: nobody was removed from channel %s, because the Slack app is not a member of it. Add the app to the channel and try again", channelID)
-	}
-	return nil
 }
 
 func removeUserFailureMessage(slackCode string, channelID string) string {

@@ -19,7 +19,7 @@ const (
 	methodDecline = "conversations.declineSharedInvite"
 	methodList    = "conversations.listConnectInvites"
 	methodKick    = "conversations.kick"
-	methodInfo    = "conversations.info"
+	methodMembers = "conversations.members"
 
 	okResponse     = `{"ok": true}`
 	okKickResponse = `{"ok": true, "errors": {}}`
@@ -150,6 +150,41 @@ func TestSlackConnectActions_InvalidArgumentsMakeNoCall(t *testing.T) {
 	assertMethods(t, fake)
 }
 
+// Each schema name must run its own Slack method.
+func TestSlackConnectActions_SchemaRunsItsOwnMethod(t *testing.T) {
+	ws, fake := newFakeSlackWorkspace(t, map[string][]string{
+		methodApprove: {okResponse}, methodDecline: {okResponse}, methodList: {`{"ok": true}`}, methodKick: {okKickResponse},
+	})
+	registry := &recordingRegistry{}
+	if err := ws.ResourceActions(context.Background(), registry); err != nil {
+		t.Fatalf("ResourceActions: %v", err)
+	}
+	want := map[string]string{
+		ActionApproveSlackConnectInvite: methodApprove,
+		ActionDeclineSlackConnectInvite: methodDecline,
+		ActionListSlackConnectInvites:   methodList,
+		ActionRemoveUserFromChannel:     methodKick,
+	}
+	args := inviteArgs(t, map[string]any{inviteIDKey: "I0123", channelIDKey: "C0123", userIDKey: "U0456"})
+	calls := 0
+	for i, schema := range registry.schemas {
+		method, ok := want[schema.GetName()]
+		if !ok {
+			continue
+		}
+		if _, _, err := registry.handlers[i](context.Background(), args); err != nil {
+			t.Fatalf("%s: %v", schema.GetName(), err)
+		}
+		if got := fake.call(calls).method; got != method {
+			t.Errorf("%s called %s, want %s", schema.GetName(), got, method)
+		}
+		calls++
+	}
+	if calls != len(want) {
+		t.Errorf("ran %d actions, want %d", calls, len(want))
+	}
+}
+
 func TestSlackConnectActions_NilClients(t *testing.T) {
 	ws := workspaceBuilder(nil, nil, nil, false)
 	args := inviteArgs(t, map[string]any{inviteIDKey: "I0123", channelIDKey: "C0123", userIDKey: "U0456"})
@@ -267,8 +302,9 @@ func TestListSlackConnectInvites_Failures(t *testing.T) {
 
 func TestRemoveUserFromChannel(t *testing.T) {
 	const (
-		appInChannel    = `{"ok": true, "channel": {"id": "C0123", "is_member": true}}`
-		appNotInChannel = `{"ok": true, "channel": {"id": "C0123", "is_member": false}}`
+		othersPageOne = `{"ok": true, "members": ["U0001"], "response_metadata": {"next_cursor": "cursor-2"}}`
+		othersPageTwo = `{"ok": true, "members": ["U0002"]}`
+		personPresent = `{"ok": true, "members": ["U0456"]}`
 	)
 	tests := []struct {
 		name      string
@@ -280,19 +316,21 @@ func TestRemoveUserFromChannel(t *testing.T) {
 		{"removed", map[string][]string{methodKick: {okKickResponse}}, []string{methodKick}, codes.OK, "was removed"},
 		{
 			"person not in the channel",
-			map[string][]string{methodKick: {slackError("not_in_channel")}, methodInfo: {appInChannel}},
-			[]string{methodKick, methodInfo}, codes.OK, "Nothing was changed",
+			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {othersPageOne, othersPageTwo}},
+			[]string{methodKick, methodMembers, methodMembers}, codes.OK, "Nothing was changed",
 		},
 		{
-			"app not in the channel",
-			map[string][]string{methodKick: {slackError("not_in_channel")}, methodInfo: {appNotInChannel}},
-			[]string{methodKick, methodInfo}, codes.FailedPrecondition, "Add the app to the channel",
+			"not_in_channel but the person is there",
+			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {othersPageOne, personPresent}},
+			[]string{methodKick, methodMembers, methodMembers}, codes.FailedPrecondition, "still a member",
 		},
 		{
-			"app membership unknown",
-			map[string][]string{methodKick: {slackError("not_in_channel")}, methodInfo: {slackError("missing_scope")}},
-			[]string{methodKick, methodInfo}, codes.PermissionDenied, "checking whether the Slack app is a member failed",
+			"members cannot be read",
+			map[string][]string{methodKick: {slackError("not_in_channel")}, methodMembers: {slackError("missing_scope")}},
+			[]string{methodKick, methodMembers}, codes.PermissionDenied, "to confirm it failed",
 		},
+		{"no ok and no error", map[string][]string{methodKick: {`{}`}}, []string{methodKick}, codes.Internal, "removing a person"},
+		{"ok with errors", map[string][]string{methodKick: {`{"ok": true, "errors": {"U0456": "failed"}}`}}, []string{methodKick}, codes.Internal, "removing a person"},
 		{"channel not found", map[string][]string{methodKick: {slackError("channel_not_found")}}, []string{methodKick}, codes.NotFound, "add the Slack app to it first"},
 		{"app itself", map[string][]string{methodKick: {slackError("cant_kick_self")}}, []string{methodKick}, codes.FailedPrecondition, "cannot remove itself"},
 		{"general", map[string][]string{methodKick: {slackError("cant_kick_from_general")}}, []string{methodKick}, codes.FailedPrecondition, "general channel"},
@@ -324,7 +362,12 @@ func TestRemoveUserFromChannel(t *testing.T) {
 			form := fake.call(0).form
 			assertFormValue(t, form, "channel", "C0123")
 			assertFormValue(t, form, "user", "U0456")
-			assertFormValue(t, form, "token", "test-token")
+			if got := fake.call(0).auth; got != "Bearer test-token" {
+				t.Errorf("Authorization = %q, want the bot token", got)
+			}
+			for i := 1; i < len(tc.calls); i++ {
+				assertFormValue(t, fake.call(i).form, "channel", "C0123")
+			}
 		})
 	}
 }

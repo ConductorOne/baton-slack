@@ -101,7 +101,7 @@ How they behave:
 - Declining an invitation that is no longer active succeeds and changes nothing. If the invitation may have been approved earlier, check the channel in Slack.
 - An unknown invite ID fails.
 - `invites_json` is a JSON array with one object per invitation, including the invite ID, channel ID, direction, status, and recipient. It can contain the recipient's email address.
-- The list does not include invitations to direct messages. Slack allows about one list request per minute, so do not run the action often. With more than 500 pending invitations it needs several requests and may fail on that limit.
+- The list works for an app installed on a workspace, not for one installed on a whole Slack organization. It does not include invitations to direct messages. Slack allows about one list request per minute, so do not run the action often. With more than 500 pending invitations it needs several requests and may fail on that limit.
 
 <Note>
 **These actions cannot cancel an invitation that nobody has accepted.** Revoke it in Slack, or let it expire.
@@ -118,7 +118,7 @@ Before you use it:
 
 How it behaves:
 
-- Removing someone who is not in the channel succeeds. If the Slack app is not in the channel, the action fails, because nobody was removed.
+- Removing someone who is not in the channel succeeds. If Slack says the person is not there but the channel's member list still shows them, the action fails, because nobody was removed.
 - Slack does not allow removing people from the workspace's general channel, and a workspace setting can limit who may remove people from channels.
 - It does not cancel a pending Slack Connect invitation.
 

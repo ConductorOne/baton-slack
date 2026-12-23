@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,7 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Slack Connect methods that slack-go does not have. All need the bot scope
+// The Slack Connect methods are not in slack-go and need the bot scope
 // conversations.connect:manage.
 const (
 	// https://docs.slack.dev/reference/methods/conversations.approveSharedInvite
@@ -22,6 +23,10 @@ const (
 	methodDeclineSharedInvite = "conversations.declineSharedInvite"
 	// https://docs.slack.dev/reference/methods/conversations.listConnectInvites
 	methodListConnectInvites = "conversations.listConnectInvites"
+
+	// Needs channels:manage for public channels and groups:write for private ones.
+	// https://docs.slack.dev/reference/methods/conversations.kick
+	methodKick = "conversations.kick"
 
 	// listConnectInvitesPageSize is Slack's maximum. The method is rate limited
 	// to about one call a minute, so ask for as much as possible per call.
@@ -112,4 +117,22 @@ func (b *BotClient) ListConnectInvites(ctx context.Context, cursor string) ([]Co
 		response.Invites[i].normalize()
 	}
 	return response.Invites, response.ResponseMetadata.NextCursor, ratelimitData, nil
+}
+
+// KickUser removes a user from a channel. slack-go has this call, but it reads an
+// answer with no ok field, or with entries in errors, as a removal.
+func (b *BotClient) KickUser(ctx context.Context, channelID string, userID string) (*v2.RateLimitDescription, error) {
+	var response struct {
+		BaseResponse
+		Errors json.RawMessage `json:"errors"`
+	}
+	ratelimitData, err := b.call(ctx, methodKick, map[string]interface{}{"channel": channelID, "user": userID}, &response, &response.BaseResponse)
+	if err != nil {
+		return ratelimitData, err
+	}
+	switch string(response.Errors) {
+	case "", "null", "{}", "[]":
+		return ratelimitData, nil
+	}
+	return ratelimitData, status.Errorf(codes.Internal, "%s answered ok but reported errors", methodKick)
 }
