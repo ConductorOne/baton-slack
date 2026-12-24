@@ -238,10 +238,11 @@ func TestListSlackConnectInvites_MergesPages(t *testing.T) {
 	}
 
 	raw, _ := actions.GetStringArg(result, invitesJSONKey)
-	var invites []pendingInvite
-	if err := json.Unmarshal([]byte(raw), &invites); err != nil {
+	var parsed invitesResult
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		t.Fatalf("invites_json: %v", err)
 	}
+	invites := parsed.Invites
 	if len(invites) != 2 || invites[0].InviteID != ids[0] || invites[1].InviteID != ids[1] {
 		t.Fatalf("invites_json %s does not match invite_ids %v", raw, ids)
 	}
@@ -270,7 +271,7 @@ func TestListSlackConnectInvites_FlatFields(t *testing.T) {
 func TestListSlackConnectInvites_Empty(t *testing.T) {
 	ws, _ := newFakeSlackWorkspace(t, map[string][]string{methodList: {`{"ok": true, "invites": []}`}})
 	result, _, err := ws.listSlackConnectInvites(context.Background(), nil)
-	assertSuccess(t, result, err, map[string]string{invitesJSONKey: "[]"})
+	assertSuccess(t, result, err, map[string]string{invitesJSONKey: `{"invites":[]}`})
 	if count, ok := actions.GetIntArg(result, countKey); !ok || count != 0 {
 		t.Errorf("count = %d (present %v), want 0", count, ok)
 	}

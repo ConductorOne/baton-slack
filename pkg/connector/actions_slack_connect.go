@@ -269,7 +269,7 @@ var listSlackConnectInvitesSchema = &v2.BatonActionSchema{
 		{
 			Name:        invitesJSONKey,
 			DisplayName: "Invites (JSON)",
-			Description: "JSON array with one object per invitation, in the same order as Invite IDs: invite_id, channel_id, " +
+			Description: "JSON object whose invites list has one object per invitation, in the same order as Invite IDs: invite_id, channel_id, " +
 				"direction, status, recipient_email, recipient_user_id, inviting_team_id, " +
 				"and acceptances (accepting_team_id and approval_status).",
 			Field: &config_sdk.Field_StringField{},
@@ -690,6 +690,12 @@ func inviteDecisionResult(inviteID string, message string) *structpb.Struct {
 	)
 }
 
+// invitesResult is invites_json. It is an object because C1 lets later automation
+// steps read into a returned string only when it is a JSON object, not an array.
+type invitesResult struct {
+	Invites []pendingInvite `json:"invites"`
+}
+
 // pendingInvite is one element of invites_json.
 type pendingInvite struct {
 	InviteID        string             `json:"invite_id"`
@@ -773,7 +779,7 @@ func (o *workspaceResourceType) listSlackConnectInvites(
 		waiter.retries = 0
 	}
 
-	invitesJSON, err := json.Marshal(invites)
+	invitesJSON, err := json.Marshal(invitesResult{Invites: invites})
 	if err != nil {
 		return nil, annos, fmt.Errorf("baton-slack: encoding Slack Connect invitations: %w", err)
 	}
