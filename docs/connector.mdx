@@ -56,6 +56,10 @@ Connector actions are custom capabilities that extend C1 automations with app-sp
 | enable_user | `user_id` (string, required) | Activate a Slack user account by setting active to true via SCIM API |
 | disable_user     | `user_id` (string, required) | Deactivate a Slack user account by setting active to false via SCIM API |
 | invite_external_user_to_channel | Resource type: `workspace`<br/>`channel_id` (string, required)<br/>`email` (string) or `user_id` (string): set exactly one<br/>`external_limited` (bool, optional, default `true`) | Send a Slack Connect invitation to one person outside your Slack organization, for a channel you choose. Returns `success`, `message`, `invite_id`, `channel_id`, and `is_legacy_shared_channel`. |
+| approve_slack_connect_invite | Resource type: `workspace`<br/>`invite_id` (string, required)<br/>`target_team` (string, optional) | Approve a Slack Connect invitation that the invited person has accepted. Returns `success`, `message`, and `invite_id`. |
+| decline_slack_connect_invite | Resource type: `workspace`<br/>`invite_id` (string, required)<br/>`target_team` (string, optional) | Decline a Slack Connect invitation that is waiting for approval. Returns `success`, `message`, and `invite_id`. |
+| list_slack_connect_invites | Resource type: `workspace`<br/>No other fields | List the pending Slack Connect channel invitations, sent and received. Returns `success`, `message`, `invite_ids`, `count`, and `invites_json`. |
+| remove_user_from_channel | Resource type: `workspace`<br/>`channel_id` (string, required)<br/>`user_id` (string, required) | Remove one person from a Slack channel. Returns `success`, `message`, `channel_id`, and `user_id`. |
 
 #### Inviting external people with Slack Connect
 
@@ -65,7 +69,7 @@ Before you use it:
 
 - The workspace must be on a paid Slack plan.
 - Add the optional `conversations.connect:write` bot token scope to the Slack app (see **Step 1** under **Gather Slack credentials**), then reinstall the app.
-- The connector must use the app's bot token.
+- The connector must use the app's bot token, in the **Access token** field. This applies on Business+ too.
 - The workspace must allow inviting people outside your organization to channels (Slack setting **Manage permissions for inviting people to channels**). If it does not, the action fails with a permission error. If it allows only limited invitations, setting `external_limited` to `false` fails the same way.
 - The Slack app must be a member of the channel. If it is not, the action tries to join the channel once, which needs the `channels:join` scope. That works for a public channel. For a private channel, a channel member must add the app to the channel first.
 
@@ -79,6 +83,54 @@ How it behaves:
 - The invited person must still accept the invitation in Slack. The action returns as soon as Slack sends the invitation and does not wait for it to be accepted.
 - If the person is already a member of the channel, the action succeeds with an empty `invite_id`.
 - Every other outcome, including an invalid argument, is reported as a failed action. When Slack rejects the invitation, the error includes Slack's error code.
+
+#### Managing Slack Connect invitations
+
+The `approve_slack_connect_invite`, `decline_slack_connect_invite`, and `list_slack_connect_invites` actions are also scoped to the **workspace** resource type.
+
+Before you use them:
+
+- Approving and declining need a paid Slack plan.
+- The connector must use the app's bot token, in the **Access token** field. This applies on Business+ too.
+- Add the optional `conversations.connect:manage` bot token scope to the Slack app, then have a workspace owner or admin reinstall the app. Slack does not let anyone else install an app with this scope.
+
+How they behave:
+
+- An invitation can be approved only after the invited person accepts it.
+- `invite_id` comes from the invite action or the list action. Set `target_team`, the ID of the other workspace or organization, when Slack asks for it. The list action returns it: use `accepting_team_id` for an invitation you sent (`direction` is `outgoing`) and `inviting_team_id` for one you received (`incoming`).
+- Approving an invitation again succeeds when Slack reports it as already approved. If Slack reports only that the invitation is no longer valid, the action fails, so check the channel in Slack.
+- Declining an invitation that is no longer active fails, even if it was declined before. Slack does not say whether such an invitation was approved, so check the channel in Slack.
+- An unknown invite ID fails.
+- `invites_json` is a JSON object with one list, `invites`, so a later automation step can read `ctx.<step>.invites_json.invites`. Each invitation has these fields. A field Slack does not send is empty.
+  - `invite_id`, `channel_id`, `direction`, and `status`
+  - `recipient_email` and `recipient_user_id`: the invited person
+  - `inviting_team_id`: the workspace or organization that sent the invitation
+  - `acceptances`: a list with the `accepting_team_id` and `approval_status` of each workspace or organization that accepted
+- The list works for an app installed on a workspace, not for one installed on a whole Slack organization. It does not include invitations to direct messages. Slack allows about one list request per minute, so do not run the action often. With more than 500 pending invitations it needs several requests, so it waits for Slack between them, for up to 3 minutes in total. A list too long for that fails and returns nothing.
+
+<Note>
+**These actions cannot cancel an invitation that nobody has accepted.** Revoke it in Slack, or let it expire.
+</Note>
+
+#### Removing a person from a channel
+
+The `remove_user_from_channel` action is scoped to the **workspace** resource type.
+
+Before you use it:
+
+- Add the optional `channels:manage` (public channels) and `groups:write` (private channels) bot token scopes to the Slack app, then reinstall the app.
+- The connector must use the app's bot token, in the **Access token** field. This applies on Business+ too.
+- The Slack app must be a member of the channel.
+
+How it behaves:
+
+- Removing someone who is not in the channel succeeds. If Slack says the person is not there but the channel's member list still shows them, the action fails, because nobody was removed.
+- Slack does not allow removing people from the workspace's general channel, and a workspace setting can limit who may remove people from channels.
+- It does not cancel a pending Slack Connect invitation.
+
+<Warning>
+**Check the channel after removing someone from another organization.** Slack does not document whether an app can remove external Slack Connect members. If Slack refuses, the action fails, and you must remove the person or disconnect their organization in Slack.
+</Warning>
 
 ## Gather Slack credentials 
 
@@ -122,8 +174,17 @@ Scroll down to the **Scopes** section of the page. In the **Bot Token Scopes** a
 
    - conversations.connect:write
 
+   **Optional:** to use the `approve_slack_connect_invite`, `decline_slack_connect_invite`, and `list_slack_connect_invites` connector actions, also add:
+
+   - conversations.connect:manage
+
+   **Optional:** to use the `remove_user_from_channel` connector action, also add:
+
+   - channels:manage
+   - groups:write
+
    <Tip>
-   Sync does not need the `conversations.connect:write` scope.
+   Sync does not need any of these optional scopes.
    </Tip>
 </Step>
 <Step>
@@ -144,7 +205,9 @@ Scroll up to the top of the page. In the **OAuth Tokens for Your Workspace** are
 When prompted, allow your new app to access the Slack workspace.
 </Step>
 <Step>
-Your user OAuth token is created. Copy and save the token value. 
+Slack creates the app's tokens. Copy and save the **Bot User OAuth Token**, which starts with `xoxb-`.
+
+**Business+ users only:** Also copy and save the **User OAuth Token**, which starts with `xoxp-`.
 </Step>
 </Steps>
 **Done.** Next, move on to the connector configuration instructions. 
@@ -190,10 +253,10 @@ Click **Add**. The connector is created and its configuration page opens.
 Find the **Settings** area of the page and click **Edit**.
 </Step>
 <Step>
-**Pro users only:** Paste the token into the **Access token** field. 
+Paste the bot token into the **Access token** field.
 </Step>
 <Step>
-**Business+ users only:** Paste the token into the **Business plus token** field.
+**Business+ users only:** Also paste the user token into the **Business plus token** field.
 </Step>
 <Step>
 If you're using a GovSlack instance, select the **Gov environment** checkbox. 
@@ -270,8 +333,8 @@ stringData:
   BATON_CLIENT_ID: <C1 client ID>
   BATON_CLIENT_SECRET: <C1 client secret>
   
-  BATON_TOKEN: <Slack OAuth token for a Pro workspace>
-  BATON_BUSINESS_PLUS_TOKEN: <Slack OAuth token for a Business+ workspace>
+  BATON_TOKEN: <Slack bot token (xoxb-)>
+  BATON_BUSINESS_PLUS_TOKEN: <Slack user token (xoxp-), Business+ only>
 
   # Optional: include if SSO is enabled on your Slack instance
   BATON_SSO_ENABLED: true

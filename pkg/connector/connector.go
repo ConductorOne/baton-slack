@@ -21,6 +21,7 @@ type Slack struct {
 	client             *slack.Client
 	apiKey             string
 	businessPlusClient *client.Client
+	botClient          *client.BotClient
 	govEnv             bool
 	// skipWorkspaceRoleResourceType reports whether workspace_role is excluded
 	// from the sync filter. Named for the skip condition so the zero value is
@@ -119,12 +120,19 @@ func NewSlack(ctx context.Context, apiKey, businessPlusKey string, govEnv bool, 
 		slack.OptionLog(logger),
 	}
 	// Custom base URL takes precedence over gov environment
+	apiURL := slack.APIURL
 	if baseURL != "" {
-		opts = append(opts, slack.OptionAPIURL(baseURL))
+		apiURL = baseURL
 	} else if govEnv {
-		opts = append(opts, slack.OptionAPIURL(govSlackApiUrl))
+		apiURL = govSlackApiUrl
 	}
+	opts = append(opts, slack.OptionAPIURL(apiURL))
 	slackClient := slack.New(apiKey, opts...)
+
+	botClient, err := client.NewBotClient(httpClient, apiKey, apiURL)
+	if err != nil {
+		return nil, fmt.Errorf("baton-slack: creating bot client: %w", err)
+	}
 
 	var businessPlusClient *client.Client
 	if businessPlusKey != "" {
@@ -144,6 +152,7 @@ func NewSlack(ctx context.Context, apiKey, businessPlusKey string, govEnv bool, 
 		client:             slackClient,
 		apiKey:             apiKey,
 		businessPlusClient: businessPlusClient,
+		botClient:          botClient,
 		govEnv:             govEnv,
 	}, nil
 }
@@ -170,7 +179,7 @@ func New(ctx context.Context, config *cfg.Slack, opts *cli.ConnectorOpts) (conne
 func (s *Slack) ResourceSyncers(ctx context.Context) []connectorbuilder.ResourceSyncerV2 {
 	return []connectorbuilder.ResourceSyncerV2{
 		userBuilder(s.client, s.businessPlusClient),
-		workspaceBuilder(s.client, s.businessPlusClient, s.skipWorkspaceRoleResourceType),
+		workspaceBuilder(s.client, s.businessPlusClient, s.botClient, s.skipWorkspaceRoleResourceType),
 		userGroupBuilder(s.client, s.businessPlusClient),
 		groupBuilder(s.businessPlusClient, s.govEnv),
 		workspaceRoleBuilder(s.businessPlusClient),

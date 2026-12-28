@@ -193,7 +193,20 @@ func TestMapSlackErrorToGRPCCode(t *testing.T) {
 		{"url_in_message", codes.InvalidArgument},
 		{"message_too_long", codes.InvalidArgument},
 		{"invite_lookup_error", codes.Internal},
-		{"invite_not_found", codes.Internal},
+
+		// Codes from approving, declining and listing invites, and from conversations.kick.
+		{"invite_not_found", codes.NotFound},
+		{"approval_not_found", codes.NotFound},
+		{"missing_target_team", codes.InvalidArgument},
+		{"invalid_link", codes.InvalidArgument},
+		{"already_approved", codes.AlreadyExists},
+		{"approval_inactive", codes.FailedPrecondition},
+		{"inactive_invite", codes.FailedPrecondition},
+		{"invalid_action", codes.FailedPrecondition},
+		{"channel_conversion_in_progress", codes.FailedPrecondition},
+		{"cant_kick_self", codes.FailedPrecondition},
+		{"cant_kick_from_general", codes.FailedPrecondition},
+		{"leave_failed", codes.FailedPrecondition},
 	}
 
 	for _, tc := range tests {
@@ -235,7 +248,9 @@ func TestSlackConnectCodesDoNotHitEarlierBranches(t *testing.T) {
 		"cannot_share_cross_workspace_channel", "method_not_supported_for_channel_type",
 		"app_cannot_join_channel", "too_many_members", "not_workspace_member", "not_supported",
 		"team_added_to_org", "org_login_required", "accesslimited", "url_in_message", "message_too_long",
-		"invite_lookup_error", "invite_not_found",
+		"invite_lookup_error", "invite_not_found", "approval_not_found", "missing_target_team", "invalid_link",
+		"already_approved", "approval_inactive", "inactive_invite", "invalid_action",
+		"channel_conversion_in_progress", "cant_kick_self", "cant_kick_from_general", "leave_failed",
 	}
 	for _, code := range slackConnectCodes {
 		for _, pattern := range earlierPatterns {
