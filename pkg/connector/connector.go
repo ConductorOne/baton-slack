@@ -13,7 +13,6 @@ import (
 	cfg "github.com/conductorone/baton-slack/pkg/config"
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
 	"github.com/slack-go/slack"
-	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 )
 
@@ -95,16 +94,6 @@ func (s *Slack) Validate(ctx context.Context) (annotations.Annotations, error) {
 	return nil, nil
 }
 
-type slackLogger struct {
-	ZapLog *zap.Logger
-}
-
-// Output Needed to prevent slack client from logging in its own format.
-func (s *slackLogger) Output(callDepth int, msg string) error {
-	s.ZapLog.Info(msg, zap.Int("callDepth", callDepth))
-	return nil
-}
-
 func NewSlack(ctx context.Context, apiKey, businessPlusKey string, govEnv bool, baseURL string) (*Slack, error) {
 	l := ctxzap.Extract(ctx)
 	httpClient, err := uhttp.NewClient(ctx, uhttp.WithLogger(true, l))
@@ -112,10 +101,8 @@ func NewSlack(ctx context.Context, apiKey, businessPlusKey string, govEnv bool, 
 		return nil, err
 	}
 
-	logger := &slackLogger{ZapLog: l}
 	opts := []slack.Option{
 		slack.OptionHTTPClient(httpClient),
-		slack.OptionLog(logger),
 	}
 	// Custom base URL takes precedence over gov environment
 	if baseURL != "" {
