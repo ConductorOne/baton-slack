@@ -1,8 +1,8 @@
 ---
 title: Set up a Slack connector
 og:title: Set up a Slack connector - C1 docs
-og:description: Integrate your Slack instance with C1 to run user access reviews, enable just-in-time access requests, and easily provision and deprovision access.
-description: C1 provides identity governance and just-in-time provisioning for Slack. Integrate your Slack instance with C1 to run user access reviews (UARs) and enable just-in-time access requests.
+og:description: C1 provides identity governance and just-in-time provisioning for Slack. Integrate your Slack instance with C1 to run user access reviews (UARs), enable just-in-time access requests, and automatically provision and deprovision access.
+description: C1 provides identity governance and just-in-time provisioning for Slack. Integrate your Slack instance with C1 to run user access reviews (UARs), enable just-in-time access requests, and automatically provision and deprovision access.
 sidebarTitle: Slack
 ---
 
@@ -37,7 +37,6 @@ A limitation in the Slack APIs means that [automatic account provisioning](/prod
 | Accounts     | <Icon icon="square-check" iconType="solid"  color="#c937ae"/>   |           |
 | Workspaces       | <Icon icon="square-check" iconType="solid"  color="#c937ae"/>    |   |
 | Workspace roles     | <Icon icon="square-check" iconType="solid"  color="#c937ae"/>    |   |
-| Business+ roles     | <Icon icon="square-check" iconType="solid"  color="#c937ae"/>    |   |
 | Groups     | <Icon icon="square-check" iconType="solid"  color="#c937ae"/>    |   |
 | IDP groups*     | <Icon icon="square-check" iconType="solid"  color="#c937ae"/>    | <Icon icon="square-check" iconType="solid"  color="#c937ae"/>  |
 
@@ -49,7 +48,12 @@ A limitation in the Slack APIs means that [automatic account provisioning](/prod
 
 ### Connector actions
 
-Connector actions are custom capabilities that extend C1 automations with app-specific operations. You can use connector actions in the [Perform connector action](/product/admin/automations-steps-reference#perform-connector-action) automation step.
+Connector actions are custom capabilities that extend C1 automations with app-specific operations. Which automation step offers an action is determined by the action itself:
+
+| Automation step | Actions offered | How the target is selected |
+|-----------------|-----------------|----------------------------|
+| [Perform connector action](/product/admin/automations-steps-reference#perform-connector-action) | `invite_external_user_to_channel`, `approve_slack_connect_invite`, `decline_slack_connect_invite`, `list_slack_connect_invites`, `remove_user_from_channel` | The `workspace` resource type, plus the action's own fields. |
+| [Account lifecycle action](/product/admin/automations-steps-reference#account-lifecycle-action) | `enable_user`, `disable_user` | The step's own **Target account** selector: either the account in context or a specific account. |
 
 | Action name | Additional fields | Description |
 |-------------|-------------------|-------------|
@@ -70,7 +74,7 @@ Before you use it:
 - The workspace must be on a paid Slack plan.
 - Add the optional `conversations.connect:write` bot token scope to the Slack app (see **Step 1** under **Gather Slack credentials**), then reinstall the app.
 - The connector must use the app's bot token, in the **Access token** field. This applies on Business+ too.
-- The workspace must allow inviting people outside your organization to channels (Slack setting **Manage permissions for inviting people to channels**). If it does not, the action fails with a permission error. If it allows only limited invitations, setting `external_limited` to `false` fails the same way.
+- The workspace must allow inviting people outside your organization to channels (in the Slack admin pages, **Settings** > **Permissions** > **Slack Connect Channels**). If it does not, the action fails with a permission error. If it allows only limited invitations, setting `external_limited` to `false` fails the same way.
 - The Slack app must be a member of the channel. If it is not, the action tries to join the channel once, which needs the `channels:join` scope. That works for a public channel. For a private channel, a channel member must add the app to the channel first.
 
 How it behaves:
@@ -80,8 +84,10 @@ How it behaves:
 - Sending the same invitation again sends the person a second invitation email. Slack does not report it as a duplicate, and C1 can repeat an invocation after a network error, so a person may get more than one email.
 - For a private channel the app is not in, Slack reports the channel as not found. Add the app to the channel and run the action again.
 - `external_limited` defaults to `true`: the person can post in the channel but cannot invite others to it.
-- The invited person must still accept the invitation in Slack. The action returns as soon as Slack sends the invitation and does not wait for it to be accepted.
-- If the person is already a member of the channel, the action succeeds with an empty `invite_id`.
+- A person invited by `email` must accept the invitation in Slack before they can see the channel. The action returns as soon as Slack sends the invitation and does not wait for it to be accepted.
+- A person invited by `user_id` can get access to the channel immediately, with nothing to accept, even though the action's `message` says they must accept.
+- If the person is already a member of the channel, the result depends on the argument. With `user_id`, the action succeeds with an empty `invite_id` and sends nothing. With `email`, Slack sends another invitation and the action returns a new `invite_id`.
+- After the invited person joins the channel, they do not appear as an account in C1.
 - Every other outcome, including an invalid argument, is reported as a failed action. When Slack rejects the invitation, the error includes Slack's error code.
 
 #### Managing Slack Connect invitations
@@ -259,7 +265,7 @@ Paste the bot token into the **Access token** field.
 **Business+ users only:** Also paste the user token into the **Business plus token** field.
 </Step>
 <Step>
-If you're using a GovSlack instance, select the **Gov environment** checkbox. 
+If you're using a GovSlack instance, select the **Gov environment** checkbox. This setting requires a token in the **Business plus token** field.
 </Step>
 <Step>
 Click **Save**.
@@ -336,11 +342,8 @@ stringData:
   BATON_TOKEN: <Slack bot token (xoxb-)>
   BATON_BUSINESS_PLUS_TOKEN: <Slack user token (xoxp-), Business+ only>
 
-  # Optional: include if SSO is enabled on your Slack instance
-  BATON_SSO_ENABLED: true
-
-  # Optional: include if you're using a GovSlack instance
-  BATON_GOV_ENV: true
+  # Optional: include if you're using a GovSlack instance (requires BATON_BUSINESS_PLUS_TOKEN)
+  BATON_GOV_ENV: "true"
 ```
 
 Run `--help` to see all available configuration flags and environment variables.

@@ -1,8 +1,8 @@
-`baton-slack` is a connector for Slack built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It communicates with the Slack API to sync data about workspaces, users, user groups, and channels.
+`baton-slack` is a connector for Slack built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It communicates with the Slack API to sync data about workspaces, workspace roles, users, user groups, and IDP groups.
 
 Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more the project in general.
 
-> **Note**: For grant and revoke operations on roles, and account creation/management features, please use [`baton-slack-enterprise`](https://github.com/conductorone/baton-slack-enterprise) instead. This connector focuses on read-only syncing of Slack resources.
+> **Note**: For grant and revoke operations on roles, and account creation/management features, please use [`baton-slack-enterprise`](https://github.com/conductorone/baton-slack-enterprise) instead. This connector syncs Slack resources, provisions IDP group membership on Business+, and provides the actions described below.
 
 # Getting Started
 
@@ -26,17 +26,12 @@ Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more the p
 
 For the Business+ plan the same rules apply for creating an app. There is
 a difference in setting scopes, for applications that will be installed on
-organization level, User Token Scopes should be set as well as bot scopes. User
-Token is used for Admin API needed to sync additional resources in Business+ organizations.
-Additional scopes for User Token are:
+organization level, User Token Scopes should be set as well as bot scopes. The User
+Token is used for the SCIM API, which syncs users and IDP groups, provisions IDP group
+membership, and enables or disables users. It needs one scope:
   - admin
-  - admin.roles:read
-  - admin.teams:read
-  - admin.usergroups:read
-  - admin.users:read
 
-For provisioning you will need this scope.
-  - admin.users:write
+Do not add the other `admin.*` scopes. The connector does not use them.
 
 5. **Permissions for User Activation/Deactivation Actions**: To use the enable_user and disable_user actions, you need:
   - A Business+ token with admin permissions in order to access the SCIM API
@@ -44,9 +39,9 @@ For provisioning you will need this scope.
 
 6. **Permissions for the Slack Connect invite action**: `invite_external_user_to_channel` is registered on the `workspace` resource type and calls [`conversations.inviteShared`](https://docs.slack.dev/reference/methods/conversations.inviteShared) with the bot token. You need:
   - The optional `conversations.connect:write` bot token scope, and a paid Slack plan
-  - The workspace setting "Manage permissions for inviting people to channels" must allow the invitation (only limited invitations allowed means `external_limited` must stay `true`)
+  - The workspace setting "Slack Connect Channels" (in the Slack admin pages, under Settings > Permissions) must allow the invitation (only limited invitations allowed means `external_limited` must stay `true`)
   - The app to be a member of the channel. The action joins a public channel by itself; a channel member must add the app to a private channel
-  - Arguments: `channel_id`, exactly one of `email` or `user_id`, and optionally `external_limited` (default `true`). One person per call; the person must still accept the invitation. Prefer `email`: Slack accepts `user_id` only for someone your app already shares a channel with
+  - Arguments: `channel_id`, exactly one of `email` or `user_id`, and optionally `external_limited` (default `true`). One person per call. A person invited by `email` must accept the invitation; a person invited by `user_id` can get access immediately. Inviting an existing member by `email` sends another invitation. Prefer `email`: Slack accepts `user_id` only for someone your app already shares a channel with
 
 7. **Other Slack Connect actions**, also on the `workspace` resource type:
   - `approve_slack_connect_invite` and `decline_slack_connect_invite` take `invite_id` and an optional `target_team`. Approval works only after the invited person accepts
@@ -88,17 +83,14 @@ baton resources
 - Workspaces
 - Users
 - User Groups
-- Channels
 - Workspace roles
-
-Business+ additional resources:
-- Business+ roles
 
 With SSO configured (Business+ plan):
 - IDP groups
 
 If you have SSO configured for your Business+ organization you can also
-sync IDP groups and provision them. Just pass the `--sso-enabled=true` flag.
+sync IDP groups and provision them. Pass the User OAuth Token with `--business-plus-token`,
+and add `--provisioning` to grant and revoke membership.
 
 # Contributing, Support, and Issues
 
@@ -133,7 +125,6 @@ Flags:
       --log-level string          The log level: debug, info, warn, error ($BATON_LOG_LEVEL) (default "info")
   -p, --provisioning              This must be set in order for provisioning actions to be enabled ($BATON_PROVISIONING)
       --skip-full-sync            This must be set to skip a full sync ($BATON_SKIP_FULL_SYNC)
-      --sso-enabled               Flag indicating that the SSO has been configured for Enterprise Grid Organization. Enables usage of SCIM API ($BATON_SSO_ENABLED)
       --gov-env                   Flag indicating that is a GovSlack instance. ($BATON_GOV_ENV)
       --ticketing                 This must be set to enable ticketing support ($BATON_TICKETING)
       --token string              required: The Slack bot user oauth token used to connect to the Slack API ($BATON_TOKEN)
