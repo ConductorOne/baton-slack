@@ -31,7 +31,7 @@ Token is used for the SCIM API, which syncs users and IDP groups, provisions IDP
 membership, and enables or disables users. It needs one scope:
   - admin
 
-Do not add the other `admin.*` scopes. Slack grants them only on Enterprise Grid.
+Do not add the other `admin.*` scopes. The connector does not use them.
 
 5. **Permissions for User Activation/Deactivation Actions**: To use the enable_user and disable_user actions, you need:
   - A Business+ token with admin permissions in order to access the SCIM API
